@@ -67,4 +67,10 @@ The deterministic fixture under `fixtures/python-definitions/` checks required i
 
 ## Deferred Capabilities
 
-Variables/constants, imports/references, callers/callees, inferred test coverage, historical entities, incremental indexing, and identity continuity across revisions are outside this implementation. AEP-069/AEP-070 own semantic indexing and hybrid retrieval. Definition lookup remains usable independently. The broader repository graph described in Repository Intelligence is a future design.
+The separate opt-in [relationship analyzer](repository-relationships.md) now adds
+conservative imports/references, containment and advisory test/document hints.
+Definition-only snapshots and lookup remain usable independently. Variables/
+constants, full callers/callees, inferred test coverage, historical entities,
+incremental indexing and identity continuity across revisions remain deferred.
+AEP-069/AEP-070 own optional semantic indexing and hybrid retrieval. The broader
+repository graph described in Repository Intelligence remains a future design.

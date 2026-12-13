@@ -516,6 +516,8 @@ class ExecutionInspector:
                     safe[key] = charge(item)
                 elif key == "pricing":
                     safe[key] = pricing(item)
+                elif key in {"relationshipRetrieval", "relationshipEvidence"} and isinstance(item, Mapping):
+                    safe[key] = self._safe(_safe_relationship_report(item), unsafe=False)
                 elif key == "definitionRetrieval" and isinstance(item, Mapping) and item.get("mode") == "ISSUE":
                     # Issue identifiers are event content, including copies in
                     # ambiguity and per-candidate selection provenance.
@@ -537,7 +539,7 @@ class ExecutionInspector:
             if reasons is not None:
                 safe["selectionReasons"] = reasons
             return safe
-        if isinstance(value, list):
+        if isinstance(value, (list, tuple)):
             return [self._safe(item, unsafe=unsafe) for item in value]
         return deepcopy(value)
 
@@ -599,6 +601,16 @@ def _belongs_to_workflow(value: Mapping[str, Any], workflow_execution_id: str) -
         return True
     provenance = value.get("provenance")
     return isinstance(provenance, Mapping) and provenance.get("workflowExecutionId") == workflow_execution_id
+
+
+def _safe_relationship_report(value):
+    """Relationship locators/reasons may copy issue or source text at any nesting."""
+    if isinstance(value, Mapping):
+        return {str(k): "[REDACTED]" if k in {"seeds", "locator", "candidates", "reasonText", "selectionReasons"}
+                else _safe_relationship_report(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_safe_relationship_report(v) for v in value]
+    return value
 
 
 def _is_sensitive_key(key: str) -> bool:

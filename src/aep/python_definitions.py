@@ -213,7 +213,8 @@ def read_definition(root: object, revision: str, path: str,
     if result.returncode or "sha256:" + sha256(result.stdout).hexdigest() != blob_digest:
         raise ValueError("definition blob digest mismatch")
     lines = source_lines(decode_source(result.stdout))
-    if end_line > len(lines):
+    # A complete empty module uses a zero-byte unit at the conventional line 1.
+    if end_line > len(lines) and not (not lines and start_line == end_line == 1):
         raise ValueError("definition span exceeds source")
     source = "".join(lines[start_line - 1:end_line])
     raw = source.encode("utf-8")

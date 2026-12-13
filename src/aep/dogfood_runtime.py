@@ -56,7 +56,7 @@ from aep.github_app_provider import github_app_provider_from_environment
 from aep.github_tool import GitHubToolAdapter
 from aep.local_service import verify_resource_checkout
 from aep.model_providers import SUPPORTED_MODEL_PROVIDERS, ModelAdapterRegistry, model_adapter_registry_from_environment
-from aep.repository_knowledge import MvpRepositoryScanner
+from aep.repository_knowledge import scanner_for_tasks
 from aep.resource_loader import Resource, ResourceCollection, ResourceLoader, ResourceRef
 from aep.run_validation import RunValidationTaskHandler
 from aep.runtime_store import DurableJsonRuntimeObjectStore, RuntimeObject, StatusConflictError
@@ -636,7 +636,9 @@ class DogfoodWorkflowRunner:
                 knowledge_revision=revision,
             )
         )
-        snapshot, knowledge = orchestration.repository_context(MvpRepositoryScanner())
+        scanner = scanner_for_tasks(self._resources.get(ResourceRef.from_mapping(node["taskRef"]))
+                                    for node in workflow.data["spec"]["tasks"])
+        snapshot, knowledge = orchestration.repository_context(scanner)
         if replay_execution:
             execution = self._store.get(execution_id)
             if (

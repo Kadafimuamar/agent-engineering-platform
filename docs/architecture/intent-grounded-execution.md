@@ -77,7 +77,9 @@ digests, selection reasons, relationship kind/confidence, ambiguities, and expli
 budget omissions. Complete editable units are mandatory; omission cannot appear
 as complete context. Relevant read-only context is wider than writable scope.
 
-AEP-063 provides Python definitions today. AEP-087 adds bounded relationships.
+AEP-063 provides Python definitions. AEP-087 implements opt-in
+[bounded relationships](repository-relationships.md) over that scanner/provider
+boundary, with exact snapshot binding and final selection/omission reports.
 AEP-069/AEP-070 remain optional semantic-index/hybrid enhancements. Exact/lexical
 retrieval and explicit missing relationships support the first safe implementation;
 no graph database or exhaustive multi-language analyzer is required.
@@ -179,8 +181,8 @@ the approval foundation. Hard Policy denials cannot be overridden implicitly.
 
 ## Migration And Regression Requirements
 
-AEP-085 provides contracts and AEP-086 provides opt-in analysis/planning.
-AEP-087 through AEP-093 implement the remaining boundaries; AEP-094
+AEP-085 provides contracts, AEP-086 provides opt-in analysis/planning and AEP-087
+provides bounded structural context. AEP-088 through AEP-093 implement the remaining boundaries; AEP-094
 integrates a new pinned production generation and controlled pilot. Preserve legacy
 readers/replay and never reinterpret historical REQUIRED_INSERTION plans. Completed
 remediation tasks retain their historical completion status.

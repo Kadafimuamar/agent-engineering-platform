@@ -100,6 +100,6 @@ intent; readable 100-attempt history with uncached depth limits intact; and raw
 report provenance revision conflicts while preserving optional legacy fields.
 README Current Status now agrees with the completed task and execution plan.
 
-AEP-086 now implements opt-in grounded analysis/planning. Remaining graph,
-grant/edit/verifier behavior, live pilots and production Resource promotion
-remain assigned to AEP-087 through AEP-094.
+AEP-086 now implements opt-in grounded analysis/planning and AEP-087 adds bounded
+static relationships. Remaining grant/edit/verifier behavior, live pilots and
+production Resource promotion remain assigned to AEP-088 through AEP-094.

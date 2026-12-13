@@ -1,0 +1,8 @@
+{
+  "issueTitle": "Service.handle",
+  "relevantUnits": ["Service.handle", "normalize", "tests/test_service.py", "docs/service.md"],
+  "helperHops": 1,
+  "testHops": 3,
+  "documentHops": 3,
+  "authority": "READ_ONLY_CONTEXT"
+}

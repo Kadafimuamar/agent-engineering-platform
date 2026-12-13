@@ -892,6 +892,8 @@ def _runtime_validator(kind: str) -> Draft202012Validator:
     schema_root = Path(__file__).parents[2] / "schemas"
     paths = (
         schema_root / "resources" / "v1" / "resource-definitions.schema.json",
+        schema_root / "resources" / "v1" / "relationship-retrieval.schema.json",
+        schema_root / "runtime" / "v1" / "relationship-report.schema.json",
         schema_root / "runtime" / "v1" / "runtime-definitions.schema.json",
         schema_root / "runtime" / "v1" / f"{kind.lower()}.schema.json",
     )

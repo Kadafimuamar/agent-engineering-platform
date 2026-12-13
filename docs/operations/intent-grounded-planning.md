@@ -19,6 +19,17 @@ complete separate Workspace/Workflow/Task/Agent/Prompt/Model/Evaluation graph.
 Its Task, Agent, Prompt and Evaluation references use explicit `2.0.0` versions.
 The example Model is a local fixture, not a live provider configuration.
 
+An optional `repository-relationships` category can add bounded read-only
+neighbors to either Task under a newly versioned `relationshipRetrieval`
+configuration. The runtime derives scanner source roots from those exact Tasks;
+all consumers must agree on the snapshot configuration. The
+[relationship guide](../architecture/repository-relationships.md) describes
+supported resolution, budgets, fallback and safe/unsafe inspection of
+`selection.relationshipRetrieval`. The
+[separate fixture generation](../../fixtures/repository-relationships/README.md)
+proves that helper/test/document context does not widen exact grounding, allowed
+paths or assertions, and that rebuilt replay retains its input identity.
+
 Each new-mode Task declares `intentPlanning`:
 
 ```json

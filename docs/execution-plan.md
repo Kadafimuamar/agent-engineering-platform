@@ -24,9 +24,9 @@ or `Blocked` as implementation state changes.
 
 | Status | Count |
 | ------ | ----: |
-| Completed | 70 |
+| Completed | 71 |
 | In Progress | 2 |
-| Not Started | 22 |
+| Not Started | 21 |
 | Blocked | 0 |
 | Total | 94 |
 
@@ -238,7 +238,7 @@ The following order respects task dependencies and keeps contract work ahead of 
 | 84 | [AEP-086: Ground Intent And Outcome-Based Plans](tasks/AEP-086-ground-intent-and-outcome-based-plans.md) | Completed |
 | 85 | [AEP-072: Bind Documentation Scope Constraints to Patch Evidence](tasks/AEP-072-bind-documentation-scope-constraints.md) | Not Started |
 | 86 | [AEP-043: Deploy Self-Hosting Dogfood Pilot](tasks/AEP-043-deploy-self-hosting-dogfood-pilot.md) | In Progress |
-| 87 | [AEP-087: Add Bounded Repository Relationship Context](tasks/AEP-087-add-bounded-repository-relationship-context.md) | Not Started |
+| 87 | [AEP-087: Add Bounded Repository Relationship Context](tasks/AEP-087-add-bounded-repository-relationship-context.md) | Completed |
 | 88 | [AEP-088: Implement Context Negotiation And Scope Grants](tasks/AEP-088-implement-context-negotiation-and-scope-grants.md) | Not Started |
 | 89 | [AEP-089: Support General Edits Within Verified Scope](tasks/AEP-089-support-general-edits-within-verified-scope.md) | Not Started |
 | 90 | [AEP-090: Verify Candidate Outcomes And Uncertainty](tasks/AEP-090-verify-candidate-outcomes-and-uncertainty.md) | Not Started |
@@ -255,8 +255,9 @@ AEP-085 through AEP-094 implement [ADR-009](adr/ADR-009-intent-grounded-executio
 and the [target architecture](architecture/intent-grounded-execution.md).
 Contracts precede grounding/planning, bounded relationships/context, general scoped
 edits, outcome verification, correction orchestration, drift audit, inspection and
-publication, then the new production generation. AEP-085 contracts and AEP-086
-opt-in analysis/planning are Completed; AEP-087 through AEP-094 remain Not Started.
+publication, then the new production generation. AEP-085 contracts, AEP-086
+opt-in analysis/planning and AEP-087 bounded relationships are Completed.
+AEP-088 through AEP-094 remain Not Started.
 AEP-072 reuses AEP-085/AEP-086 contracts for changed-path verification and feeds
 AEP-090; AEP-071 durability is required before AEP-091 follow-up orchestration.
 Existing scope/preimage checks remain active until explicit versioned migration.
@@ -354,7 +355,7 @@ pilot or change current publication authority.
 | AEP-084 | AEP-056, AEP-057, AEP-062, AEP-081, AEP-082, AEP-083 | Completed |
 | AEP-085 | AEP-002, AEP-018, AEP-053, AEP-059, AEP-062, AEP-067, AEP-068 | Completed |
 | AEP-086 | AEP-085, AEP-029, AEP-030, AEP-053, AEP-068 | Completed |
-| AEP-087 | AEP-016, AEP-017, AEP-039, AEP-063, AEP-085 | Not Started |
+| AEP-087 | AEP-016, AEP-017, AEP-039, AEP-063, AEP-085 | Completed |
 | AEP-088 | AEP-085, AEP-086, AEP-087, AEP-017, AEP-020, AEP-039, AEP-062 | Not Started |
 | AEP-089 | AEP-085, AEP-086, AEP-088, AEP-051, AEP-066, AEP-067, AEP-068 | Not Started |
 | AEP-090 | AEP-085, AEP-086, AEP-089, AEP-025, AEP-026, AEP-027, AEP-033, AEP-072 | Not Started |

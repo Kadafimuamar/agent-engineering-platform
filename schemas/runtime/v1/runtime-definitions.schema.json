@@ -568,6 +568,7 @@
               "properties": {
                 "requiredContext": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
                 "definitionRetrieval": { "type": "object", "description": "Versioned Python definition lookup and final selection provenance, including optional omissions." },
+                "relationshipRetrieval": { "$ref": "./relationship-report.schema.json" },
                 "optionalContext": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
                 "selected": { "type": "array", "items": { "type": "string", "minLength": 1 } },
                 "discarded": {

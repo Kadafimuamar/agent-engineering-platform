@@ -2,11 +2,18 @@
 
 The accepted [intent-grounded execution design](intent-grounded-execution.md)
 uses bounded relationship expansion for context discovery and reports missing or
-inferred edges explicitly. AEP-087 adds that implementation; current definition
-indexing does not imply a complete dependency/call graph. Retrieval scores and
+inferred edges explicitly. AEP-087 implements opt-in bounded Python relationships;
+this does not imply a complete dependency/call graph. Retrieval scores and
 graph neighbors neither prove outcomes nor grant edit authority. The repository
 graph can contain cycles; it is distinct from the Workflow Task DAG. Semantic
 indexing/hybrid retrieval remain optional AEP-069/AEP-070 work.
+
+The [AEP-087 implementation contract](../tasks/AEP-087-add-bounded-repository-relationship-context.md)
+specifies the first relationship vocabulary, conservative Python binding
+rules, advisory associations, traversal/materialization limits, fallback, and
+inspection evidence. It extends the existing scanner/provider boundary without
+requiring the broader graph architecture below. See the
+[implemented contract](repository-relationships.md) for configuration and limits.
 
 **Project:** AI Agent Engineering Platform (AEP)
 
@@ -15,10 +22,11 @@ indexing/hybrid retrieval remain optional AEP-069/AEP-070 work.
 **Status:** Draft
 
 Current implementation: the scanner publishes file inventory and automatic Python
-definition metadata, with bounded definition retrieval through Context Builder.
+definition metadata, with bounded definition retrieval through Context Builder
+and an opt-in static relationship analyzer/adjacency provider.
 See [Python definition indexing](python-definition-index.md) for the implemented
-contract. The language analyzers, relationships, historical entities, and graph
-traversals described below are future design capabilities.
+contract. The broader language analyzers, historical entities and exhaustive
+graph capabilities described below remain future design capabilities.
 
 Planning-evidence inspection is a trusted, revision-bound inventory consumer,
 not an Agent retrieval capability. Context Builder selects exact or bounded

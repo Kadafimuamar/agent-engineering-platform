@@ -3,7 +3,8 @@
 **Status:** Accepted
 
 **Implementation Status:** AEP-085 provides versioned evidence contracts and
-AEP-086 provides opt-in grounded analysis/planning. AEP-087 through AEP-094 remain
+AEP-086 provides opt-in grounded analysis/planning. AEP-087 provides bounded
+static relationship context. AEP-088 through AEP-094 remain
 Not Started; the production Resource route is unchanged.
 
 ## Context
@@ -16,7 +17,8 @@ outcomes to one predicted implementation and cannot represent supported absence
 conditions without artificial insertion bindings. Prompt changes alone are insufficient.
 
 Repository Intelligence proposes structural lookup before optional semantic retrieval.
-Its relationship graph is not yet implemented. Neither scores nor graph edges prove
+Its first bounded Python relationships are available through an opt-in analyzer;
+the broader graph remains future work. Neither scores nor graph edges prove
 correctness or grant mutation authority.
 
 ## Decision

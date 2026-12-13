@@ -15,6 +15,13 @@
       "required": ["objective", "outputs"],
       "allOf": [
         {
+          "if": {"anyOf": [
+            {"properties": {"requiredContext": {"contains": {"const": "repository-relationships"}}}, "required": ["requiredContext"]},
+            {"properties": {"optionalContext": {"contains": {"const": "repository-relationships"}}}, "required": ["optionalContext"]}
+          ]},
+          "then": {"required": ["relationshipRetrieval"]}
+        },
+        {
           "if": {
             "anyOf": [
               {
@@ -78,6 +85,7 @@
         }
       ],
       "properties": {
+        "relationshipRetrieval": {"$ref": "./relationship-retrieval.schema.json"},
         "executionContract": {
           "const": "intent-grounded/v1"
         },

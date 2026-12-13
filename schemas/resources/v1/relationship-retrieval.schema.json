@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aep.dev/schemas/resources/v1/relationship-retrieval.schema.json",
+  "title": "Repository relationship retrieval version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "sourceRoots", "edgeKinds", "direction", "seedMode", "fallback", "maxSeeds", "maxHops", "maxNodes", "maxEdges", "maxResults", "maxUnitBytes", "maxTotalBytes", "maxTokens"],
+  "properties": {
+    "version": {"const": "1"},
+    "sourceRoots": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"$ref": "#/$defs/root"}},
+    "edgeKinds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["CONTAINS", "IMPORTS", "REFERENCES", "TEST_HINT", "DOCUMENT_HINT"]}},
+    "direction": {"enum": ["OUTGOING", "INCOMING", "BOTH"]},
+    "seedMode": {"enum": ["ISSUE", "EXPLICIT"]},
+    "fallback": {"enum": ["NONE", "EXACT_LEXICAL"]},
+    "seeds": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["mode", "value"], "properties": {
+      "mode": {"enum": ["PATH", "ID", "NAME", "QUALIFIED_NAME"]},
+      "value": {"type": "string", "minLength": 1, "maxLength": 512},
+      "path": {"$ref": "#/$defs/path"}
+    }, "allOf": [{"if": {"properties": {"mode": {"const": "PATH"}}}, "then": {"properties": {"value": {"$ref": "#/$defs/path"}}}}]}},
+    "maxSeeds": {"type": "integer", "minimum": 1, "maximum": 64},
+    "maxHops": {"type": "integer", "minimum": 0, "maximum": 3},
+    "maxNodes": {"type": "integer", "minimum": 1, "maximum": 256},
+    "maxEdges": {"type": "integer", "minimum": 1, "maximum": 2048},
+    "maxResults": {"type": "integer", "minimum": 1, "maximum": 100},
+    "maxUnitBytes": {"type": "integer", "minimum": 1, "maximum": 262144},
+    "maxTotalBytes": {"type": "integer", "minimum": 1, "maximum": 1048576},
+    "maxTokens": {"type": "integer", "minimum": 1, "maximum": 16384}
+  },
+  "allOf": [{"if": {"properties": {"seedMode": {"const": "EXPLICIT"}}}, "then": {"required": ["seeds"]}, "else": {"not": {"required": ["seeds"]}}}],
+  "$defs": {
+    "path": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*[\\\\:\\u0000-\\u001f])(?!.*(?:^|/)(?:\\.\\.?|)(?:/|$)).+$"},
+    "root": {"anyOf": [{"const": "."}, {"$ref": "#/$defs/path"}]}
+  }
+}

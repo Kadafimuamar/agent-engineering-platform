@@ -25,6 +25,12 @@ Tasks can request bounded definition evidence through the Context Builder's
 `python-definitions` category; see [Python definition indexing](docs/architecture/python-definition-index.md)
 for configuration, supported syntax, limits, and provenance.
 
+Versioned Tasks can also opt into `repository-relationships` for bounded static
+Python imports/references and advisory test/document neighbors. See
+[bounded relationship context](docs/architecture/repository-relationships.md)
+for configuration, conservative resolution, omissions, fallback and replay.
+The production Resource bundle retains its existing retrieval behavior.
+
 * Declarative Resources define desired AI behavior.
 * Runtime objects capture observed execution state.
 * Workflows orchestrate; Agents reason.
@@ -845,13 +851,14 @@ for bounded issue-to-PR and evaluation-suite examples.
 ## Current Status
 
 This repository is in active MVP implementation. The declarative and runtime
-contracts are established, and 70 of the 94 implementation tasks are complete.
+contracts are established, and 71 of the 94 implementation tasks are complete.
 
 The accepted [intent-grounded execution design](docs/architecture/intent-grounded-execution.md)
 separates intent, context, edit authority and candidate verification. AEP-085's
 evidence contracts and AEP-086's opt-in grounded analysis/planning are complete.
-AEP-087 through AEP-094 remain Not Started; their target design retains hard
-safety boundaries while adding bounded discovery, scope, editing, verification
+AEP-087's opt-in bounded relationship context is also complete. AEP-088 through
+AEP-094 remain Not Started; their target design retains hard safety boundaries
+while adding scope, editing, verification
 and correction/publication control. See [ADR-009](docs/adr/ADR-009-intent-grounded-execution.md).
 Current production behavior and historical evidence remain unchanged. Existing
 curated KnowledgeBase paths cover these README, architecture, ADR and task sources;

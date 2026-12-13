@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aep.dev/schemas/runtime/v1/relationship-report.schema.json",
+  "title": "Final repository relationship selection report version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "taskRef", "configuration", "queryDigest", "repositoryRevision", "snapshotVersion", "capability", "producer", "configurationDigest", "seedMode", "seeds", "identifierTruncation", "fallback", "buildIncomplete", "buildConfiguration", "incompletePaths", "examinedEdges", "reportOverflow", "edges", "traversalOutcomes", "diagnostics", "outcomes", "sourceBytes", "categoryTokens"],
+  "properties": {
+    "version": {"const": "1"},
+    "taskRef": {"$ref": "../../resources/v1/resource-definitions.schema.json#/$defs/taskRef"},
+    "configuration": {"$ref": "../../resources/v1/relationship-retrieval.schema.json"},
+    "queryDigest": {"$ref": "#/$defs/digest"},
+    "repositoryRevision": {"type": "string", "minLength": 1},
+    "snapshotVersion": {"type": "string", "minLength": 1},
+    "capability": {"enum": ["UNSUPPORTED", "repository-relationships/1"]},
+    "producer": {"type": "string"},
+    "configurationDigest": {"type": "string"},
+    "seedMode": {"enum": ["ISSUE", "EXPLICIT"]},
+    "seeds": {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["mode", "value", "path"], "properties": {
+      "mode": {"enum": ["PATH", "ID", "NAME", "QUALIFIED_NAME"]}, "value": {"type": "string", "minLength": 1, "maxLength": 512}, "path": {"type": ["string", "null"]}
+    }}},
+    "identifierTruncation": {"type": "boolean"},
+    "fallback": {"enum": ["NONE", "EXACT_LEXICAL"]},
+    "buildIncomplete": {"type": "boolean"},
+    "buildConfiguration": {"type": ["object", "null"]},
+    "incompletePaths": {"type": "array", "maxItems": 2048, "items": {"type": "string"}},
+    "examinedEdges": {"type": "integer", "minimum": 0, "maximum": 2048},
+    "reportOverflow": {"type": "boolean"},
+    "edges": {"type": "array", "maxItems": 2048, "items": {"$ref": "#/$defs/boundEdge"}},
+    "traversalOutcomes": {"type": "array", "maxItems": 2048, "items": {"type": "object", "additionalProperties": false, "required": ["id", "reason"], "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}}},
+    "diagnostics": {"type": "array", "maxItems": 2048, "items": {"type": "object", "additionalProperties": false, "required": ["path", "reason"], "properties": {"path": {"type": "string"}, "reason": {"type": "string"}}}},
+    "outcomes": {"type": "array", "maxItems": 100, "items": {"type": "object", "additionalProperties": false, "required": ["nodeId", "path", "startLine", "endLine", "depth", "edgePath", "reason"], "properties": {
+      "nodeId": {"type": "string"}, "path": {"type": "string"}, "startLine": {"type": "integer", "minimum": 1}, "endLine": {"type": ["integer", "null"]},
+      "depth": {"type": "integer", "minimum": 0, "maximum": 3}, "edgePath": {"type": "array", "maxItems": 3, "items": {"type": "string"}},
+      "reason": {"enum": ["MATERIALIZED", "COVERED", "UNSUPPORTED", "UNIT_BYTE_LIMIT", "TOTAL_BYTE_LIMIT", "TOKEN_BUDGET"]}, "coveringNodeId": {"type": "string"}
+    }}},
+    "sourceBytes": {"type": "integer", "minimum": 0},
+    "categoryTokens": {"type": "integer", "minimum": 0, "maximum": 16384}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "node": {"type": "object", "additionalProperties": false, "required": ["key", "path", "kind", "name", "qualified_name", "line", "column", "start_line", "end_line", "blob_digest", "source_digest", "byte_count", "analysis"], "properties": {
+      "key": {"type": "string"}, "path": {"type": "string"}, "kind": {"enum": ["FILE", "DEFINITION"]}, "name": {"type": "string"}, "qualified_name": {"type": "string"},
+      "line": {"type": "integer", "minimum": 1}, "column": {"type": "integer", "minimum": 0}, "start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": ["integer", "null"]},
+      "blob_digest": {"type": ["string", "null"]}, "source_digest": {"type": ["string", "null"]}, "byte_count": {"type": ["integer", "null"]}, "analysis": {"type": "string"}
+    }},
+    "edge": {"type": "object", "additionalProperties": false, "required": ["source", "kind", "occurrence_path", "line", "column", "end_line", "end_column", "locator", "target", "status", "reason", "confidence", "candidates", "candidate_overflow"], "properties": {
+      "source": {"type": "string"}, "kind": {"enum": ["CONTAINS", "IMPORTS", "REFERENCES", "TEST_HINT", "DOCUMENT_HINT"]}, "occurrence_path": {"type": "string"},
+      "line": {"type": "integer", "minimum": 1}, "column": {"type": "integer", "minimum": 0}, "end_line": {"type": "integer", "minimum": 1}, "end_column": {"type": "integer", "minimum": 0},
+      "locator": {"type": "string"}, "target": {"type": ["string", "null"]}, "status": {"enum": ["RESOLVED", "AMBIGUOUS", "EXTERNAL", "UNRESOLVED"]}, "reason": {"type": "string"},
+      "confidence": {"enum": ["DETERMINISTIC", "INFERRED"]}, "candidates": {"type": "array", "maxItems": 100, "items": {"type": "string"}}, "candidate_overflow": {"type": "boolean"}
+    }},
+    "boundEdge": {"type": "object", "additionalProperties": false, "required": ["id", "edge", "repository_revision", "snapshot_version", "producer", "configuration_digest", "target_node"], "properties": {
+      "id": {"$ref": "#/$defs/digest"}, "edge": {"$ref": "#/$defs/edge"}, "repository_revision": {"type": "string"}, "snapshot_version": {"type": "string"},
+      "producer": {"type": "string", "minLength": 1}, "configuration_digest": {"$ref": "#/$defs/digest"}, "target_node": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/node"}]}
+    }}
+  }
+}

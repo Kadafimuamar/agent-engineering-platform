@@ -21,7 +21,7 @@ from aep.intent_contracts import content_digest
 from aep.intent_planning import MODE, proposal_schema
 from aep.model_invocation import FakeModelAdapter, ModelResponse, ModelUsage
 from aep.provider_schema import validate_openai_strict_schema
-from aep.repository_knowledge import MvpRepositoryScanner, InMemoryRepositoryKnowledgeProvider
+from aep.repository_knowledge import InMemoryRepositoryKnowledgeProvider, scanner_for_tasks
 from aep.resource_loader import ResourceLoader, ResourceValidationError, ResourceRef
 from aep.runtime_store import InMemoryRuntimeObjectStore
 from aep.task_dag import resolve_task_dag, InvalidWorkflowGraphError
@@ -43,7 +43,7 @@ def fixture():
 
 
 def setup(tmp_path, data=None, mutate_resources=None, provider_mutation=None, reader_mutation=None, duplicate=False,
-          propagate_errors=False, max_attempts=1, replay_from=None):
+          propagate_errors=False, max_attempts=1, replay_from=None, workflow_version="1.0.0"):
     data = data or fixture()
     definitions = json.loads((FIXTURES / "resources.json").read_text(encoding="utf-8"))
     if mutate_resources:
@@ -65,9 +65,9 @@ def setup(tmp_path, data=None, mutate_resources=None, provider_mutation=None, re
         git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Fixture")
     revision = git(root, "rev-parse", "HEAD")
     resources = ResourceLoader(root).load()
-    workflow_resource = resources.get(ResourceRef("Workflow", "intent-analysis-plan", "1.0.0"))
+    workflow_resource = resources.get(ResourceRef("Workflow", "intent-analysis-plan", workflow_version))
     plan = resolve_task_dag(workflow_resource, resources)
-    snapshot = MvpRepositoryScanner().scan(root, revision=revision, scanned_at=NOW)
+    snapshot = scanner_for_tasks(r for r in definitions if r["kind"] == "Task").scan(root, revision=revision, scanned_at=NOW)
     provider = InMemoryRepositoryKnowledgeProvider(provider_mutation(snapshot) if provider_mutation else snapshot)
     store = replay_from.store if replay_from else InMemoryRuntimeObjectStore()
     artifacts = InMemoryGeneratedArtifactStore(runtime_store=store)

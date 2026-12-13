@@ -1,0 +1,21 @@
+{
+  "workflowVersion": "1.1.0",
+  "taskVersion": "2.1.0",
+  "relationshipRetrieval": {
+    "version": "1",
+    "sourceRoots": [".", "src"],
+    "edgeKinds": ["CONTAINS", "IMPORTS", "REFERENCES", "TEST_HINT", "DOCUMENT_HINT"],
+    "direction": "BOTH",
+    "seedMode": "EXPLICIT",
+    "seeds": [{"mode": "QUALIFIED_NAME", "value": "Service.handle", "path": "service.py"}],
+    "fallback": "NONE",
+    "maxSeeds": 16,
+    "maxHops": 3,
+    "maxNodes": 64,
+    "maxEdges": 256,
+    "maxResults": 20,
+    "maxUnitBytes": 16384,
+    "maxTotalBytes": 65536,
+    "maxTokens": 16384
+  }
+}

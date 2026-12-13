@@ -50,6 +50,7 @@ SUPPORTED_CONTEXT: Final = frozenset(
         "repository-inventory",
         "candidate-files",
         "python-definitions",
+        "repository-relationships",
         "planning-evidence",
         "editable-targets",
         "documentation",
@@ -338,6 +339,17 @@ class ContextBuilder:
             )
 
         terms = _search_terms(task_data, event)
+        relationship_report = None
+        relationship_elements = []
+        if "repository-relationships" in required | optional:
+            from aep.relationship_context import prepare_relationship_context
+            relationship_elements, relationship_report = prepare_relationship_context(
+                self._repository_knowledge, self._repository_file_reader,
+                task_spec.get("relationshipRetrieval"), event, repository_revision,
+                knowledge_graph_version, task_ref,
+                lambda e: _with_token_metadata(_with_selection_reason(e, "repository-relationships"))["tokenCount"])
+            if not relationship_elements and "repository-relationships" in required:
+                raise RequiredContextError("repository-relationships requires complete source evidence")
         definition_report = None
         if "python-definitions" in required | optional:
             target = mandatory if "python-definitions" in required else optional_candidates
@@ -804,6 +816,30 @@ class ContextBuilder:
                 )
 
         resolved_names = {name for name, _ in mandatory + optional_candidates}
+        if relationship_report is not None:
+            if relationship_elements:
+                resolved_names.add("repository-relationships")
+            # At least one source is required; the remaining graph neighborhood is optional.
+            if "repository-relationships" in required:
+                first = None
+                for candidate in relationship_elements:
+                    trial, _ = _deduplicate_relationship_sources(
+                        [*mandatory, ("repository-relationships", candidate)], [])
+                    trial, _ = _deduplicate_context_candidates(trial, [])
+                    prepared = [(name, _with_token_metadata(e)["tokenCount"]) for name, e in trial]
+                    if (sum(tokens for _, tokens in prepared) <= token_budget and
+                            sum(tokens for name, tokens in prepared if name == "repository-relationships")
+                            <= task_spec["relationshipRetrieval"]["maxTokens"]):
+                        first = candidate
+                        break
+                if first is None:
+                    raise ContextBudgetExceededError("required relationship source exceeds context budget")
+                mandatory.append(("repository-relationships", first))
+                relationship_elements.remove(first)
+            optional_candidates.extend(("repository-relationships", e) for e in relationship_elements)
+            from aep.relationship_context import summary_element
+            optional_candidates.append(("repository-relationships", summary_element(relationship_report)))
+            mandatory, optional_candidates = _deduplicate_relationship_sources(mandatory, optional_candidates)
         if "issue" in required and event is not None and "issue" in event:
             resolved_names.add("issue")
         _validate_required_context(
@@ -834,8 +870,59 @@ class ContextBuilder:
         }
         discarded: list[dict[str, Any]] = []
         token_count = mandatory_tokens
+        relationship_tokens = sum(e["tokenCount"] for name, e in prepared_mandatory if name == "repository-relationships")
+        relationship_limit = task_spec.get("relationshipRetrieval", {}).get("maxTokens", MAX_INPUT_CONTEXT_TOKENS)
+        if relationship_tokens > relationship_limit:
+            raise ContextBudgetExceededError("mandatory relationship evidence exceeds category budget")
         for name, element in optional_candidates:
             identity = _repository_identity(element)
+            if relationship_report is not None and "text" in element.get("content", {}):
+                from aep.relationship_context import covers
+                covering_index = next((i for i, prior in enumerate(elements) if "text" in prior.get("content", {})
+                    and covers(prior["content"].get("source", {}), element["content"].get("source", {}))), None)
+                if covering_index is not None:
+                    prior = elements[covering_index]
+                    merged = _with_token_metadata(_merge_duplicate(_without_token_metadata(prior), element))
+                    incremental_tokens = max(0, merged["tokenCount"] - prior["tokenCount"])
+                    relationship_increment = incremental_tokens if selected_categories[covering_index] == "repository-relationships" else 0
+                    if token_count + incremental_tokens <= token_budget and relationship_tokens + relationship_increment <= relationship_limit:
+                        elements[covering_index] = merged
+                        token_count += incremental_tokens
+                        relationship_tokens += relationship_increment
+                        selected_names.extend(_selection_reasons(element, name))
+                    else:
+                        discarded.append({"context": name, "reason": "TOKEN_BUDGET", "estimatedTokens": incremental_tokens,
+                                          "selectionReasons": _selection_reasons(element, name)})
+                    continue
+                # Optional covering units must not enlarge mandatory context until
+                # their incremental cost fits. Keep the smaller required source on rejection.
+                covered = [i for i, prior in enumerate(elements) if "text" in prior.get("content", {})
+                           and covers(element["content"].get("source", {}), prior["content"].get("source", {}))]
+                if covered and identity not in mandatory_identity_indices:
+                    merged = element
+                    for index in covered:
+                        merged = _merge_duplicate(merged, _without_token_metadata(elements[index]))
+                    prepared = _with_token_metadata(merged)
+                    incremental_tokens = prepared["tokenCount"] - sum(elements[i]["tokenCount"] for i in covered)
+                    owner = selected_categories[covered[0]]
+                    next_relationship_tokens = relationship_tokens - sum(elements[i]["tokenCount"] for i in covered
+                        if selected_categories[i] == "repository-relationships") + (
+                        prepared["tokenCount"] if owner == "repository-relationships" else 0)
+                    if token_count + incremental_tokens <= token_budget and next_relationship_tokens <= relationship_limit:
+                        survivor = covered[0]
+                        elements[survivor] = prepared
+                        for index in reversed(covered[1:]):
+                            del elements[index]
+                            del selected_categories[index]
+                        selected_names.extend(_selection_reasons(element, name))
+                        token_count += incremental_tokens
+                        relationship_tokens = next_relationship_tokens
+                        mandatory_identity_indices = {key: i for i, prior in enumerate(elements)
+                            if (key := _repository_identity(prior)) is not None}
+                    else:
+                        discarded.append({"context": name, "reason": "TOKEN_BUDGET",
+                            "estimatedTokens": max(0, incremental_tokens), "selectionReasons": _selection_reasons(element, name)})
+                    continue
             if identity is not None and identity in mandatory_identity_indices:
                 index = mandatory_identity_indices[identity]
                 merged = _with_token_metadata(
@@ -844,7 +931,8 @@ class ContextBuilder:
                 incremental_tokens = max(
                     0, merged["tokenCount"] - elements[index]["tokenCount"]
                 )
-                if token_count + incremental_tokens <= token_budget:
+                relationship_increment = incremental_tokens if selected_categories[index] == "repository-relationships" else 0
+                if token_count + incremental_tokens <= token_budget and relationship_tokens + relationship_increment <= relationship_limit:
                     elements[index] = merged
                     selected_names.extend(
                         reason
@@ -852,6 +940,7 @@ class ContextBuilder:
                         if reason in optional
                     )
                     token_count += incremental_tokens
+                    relationship_tokens += relationship_increment
                 else:
                     discarded.append(
                         {
@@ -863,11 +952,13 @@ class ContextBuilder:
                     )
                 continue
             prepared = _with_token_metadata(element)
-            if token_count + prepared["tokenCount"] <= token_budget:
+            relationship_increment = prepared["tokenCount"] if name == "repository-relationships" else 0
+            if token_count + prepared["tokenCount"] <= token_budget and relationship_tokens + relationship_increment <= relationship_limit:
                 elements.append(prepared)
                 selected_names.append(name)
                 selected_categories.append(name)
                 token_count += prepared["tokenCount"]
+                relationship_tokens += relationship_increment
             else:
                 discarded.append(
                     {
@@ -884,13 +975,42 @@ class ContextBuilder:
             "selected": selected_names,
             "discarded": discarded,
         }
+        if relationship_report is not None:
+            from aep.relationship_context import covers
+            final_report = _json_copy(relationship_report)
+            source_elements = [e for e in elements if isinstance(e.get("content"), Mapping)
+                               and "text" in e["content"] and "source" in e["content"]]
+            for outcome in final_report["outcomes"]:
+                if outcome["reason"] in {"MATERIALIZED", "COVERED"}:
+                    covering = next((e for e in source_elements if covers(e["content"]["source"], outcome)), None)
+                    if covering is None:
+                        outcome["reason"] = "TOKEN_BUDGET"
+                    elif covering["content"]["id"] != outcome["nodeId"]:
+                        outcome.update(reason="COVERED", coveringNodeId=covering["content"]["id"])
+                    else:
+                        outcome["reason"] = "MATERIALIZED"
+                        outcome.pop("coveringNodeId", None)
+            final_report["sourceBytes"] = sum(len(e["content"]["text"].encode())
+                for name, e in zip(selected_categories, elements, strict=True)
+                if name == "repository-relationships" and "text" in e["content"])
+            final_report["categoryTokens"] = relationship_tokens
+            selection["relationshipRetrieval"] = final_report
         if definition_report is not None:
             final_report = _json_copy(definition_report)
             selected_ids = {item.get("content", {}).get("id") for item in elements}
             for outcome in final_report["outcomes"]:
                 prepared_id = outcome.get("coveringDefinitionId", outcome["definitionId"])
                 if outcome["reason"] in {"MATERIALIZED", "COVERED"} and prepared_id not in selected_ids:
-                    outcome["reason"] = "TOKEN_BUDGET"
+                    from aep.relationship_context import covers
+                    covering = next((e for e in elements if "text" in e.get("content", {}) and
+                        covers(e["content"].get("source", {}), outcome)), None)
+                    if covering is None:
+                        outcome["reason"] = "TOKEN_BUDGET"
+                    elif covering["content"]["id"] == outcome["definitionId"]:
+                        outcome["reason"] = "MATERIALIZED"
+                        outcome.pop("coveringDefinitionId", None)
+                    else:
+                        outcome.update(reason="COVERED", coveringDefinitionId=covering["content"]["id"])
             selection["definitionRetrieval"] = final_report
         breakdown = _token_breakdown(selected_categories, elements)
         package_seed = {
@@ -1539,6 +1659,9 @@ def _deduplicate_context_candidates(
     for name, element in optional:
         prepared = _with_selection_reason(element, name)
         identity = _repository_identity(prepared)
+        if name == "repository-relationships" and "text" in prepared.get("content", {}):
+            # Alternative source units must reach final budget admission separately.
+            identity = None
         if identity is not None and identity in optional_index:
             index = optional_index[identity]
             prior_name, prior = selected_optional[index]
@@ -1548,6 +1671,35 @@ def _deduplicate_context_candidates(
             optional_index[identity] = len(selected_optional)
         selected_optional.append((name, prepared))
     return selected_mandatory, selected_optional
+
+
+def _deduplicate_relationship_sources(mandatory, optional):
+    """Choose complete covering source units, preserving mandatory evidence priority."""
+    from aep.relationship_context import covers
+    source, other = [], []
+    for is_required, items in ((True, mandatory), (False, optional)):
+        for name, element in items:
+            content = element.get("content", {})
+            target = source if element.get("type") in {"repository", "knowledge"} and "text" in content and "source" in content else other
+            target.append((is_required, name, _with_selection_reason(element, name), len(source) + len(other)))
+    source.sort(key=lambda item: (item[2]["content"]["source"]["path"],
+        item[2]["content"]["source"].get("startLine") or 1,
+        -(item[2]["content"]["source"].get("endLine") or 10**12), not item[0]))
+    selected = []
+    for required, name, element, position in source:
+        index = next((i for i, (prior_required, prior_name, prior, _) in enumerate(selected)
+            if required == prior_required and
+            (required or "repository-relationships" not in {name, prior_name}) and
+            covers(prior["content"]["source"], element["content"]["source"])), None)
+        if index is None:
+            selected.append((required, name, element, position))
+        else:
+            prior_required, prior_name, prior, prior_position = selected[index]
+            selected[index] = (required or prior_required, name if required and not prior_required else prior_name,
+                               _merge_duplicate(prior, element), min(position, prior_position))
+    combined = sorted([*other, *selected], key=lambda item: item[3])
+    return ([(n, e) for required, n, e, _ in combined if required],
+            [(n, e) for required, n, e, _ in combined if not required])
 
 
 def _repository_identity(element: JsonMapping) -> tuple[Any, ...] | None:
@@ -1575,7 +1727,7 @@ def _with_selection_reason(element: dict[str, Any], name: str) -> dict[str, Any]
     value = deepcopy(element)
     content = value.get("content")
     if value.get("type") in {"repository", "knowledge"} and isinstance(content, dict):
-        content["selectionReasons"] = [name]
+        content["selectionReasons"] = sorted(set(content.get("selectionReasons", ())) | {name})
         retrieval = content.get("retrieval")
         if isinstance(retrieval, dict) and isinstance(retrieval.get("traversalPath"), list):
             retrieval["selectionTraversalPaths"] = [retrieval["traversalPath"]]
@@ -1592,6 +1744,12 @@ def _merge_duplicate(
         set(merged_content.get("selectionReasons", ()))
         | set(duplicate_content.get("selectionReasons", ()))
     )
+    if "definitionSelectionReasons" in duplicate_content:
+        merged_content["definitionSelectionReasons"] = sorted(set(
+            merged_content.get("definitionSelectionReasons", ())) |
+            set(duplicate_content["definitionSelectionReasons"]))
+    if "relationshipEvidence" in duplicate_content and "relationshipEvidence" not in merged_content:
+        merged_content["relationshipEvidence"] = deepcopy(duplicate_content["relationshipEvidence"])
     merged_retrieval = merged_content.get("retrieval", {})
     duplicate_retrieval = duplicate_content.get("retrieval", {})
     traversal_paths = {
@@ -1893,6 +2051,8 @@ def _context_package_validator() -> Draft202012Validator:
     schema_root = Path(__file__).parents[2] / "schemas"
     schema_paths = (
         schema_root / "resources" / "v1" / "resource-definitions.schema.json",
+        schema_root / "resources" / "v1" / "relationship-retrieval.schema.json",
+        schema_root / "runtime" / "v1" / "relationship-report.schema.json",
         schema_root / "runtime" / "v1" / "runtime-definitions.schema.json",
         schema_root / "runtime" / "v1" / "contextpackage.schema.json",
     )

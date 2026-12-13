@@ -14,7 +14,10 @@ the latter materializes bounded complete files, document regions, absent files
 and Python definitions through existing pinned readers. These elements participate
 in normal ContextPackage identity/token accounting, with explicit omissions and
 no grant authority. See [planning operations](../operations/intent-grounded-planning.md).
-Context expansion/follow-up scheduling remains AEP-088/AEP-091 work.
+AEP-087 adds the opt-in `repository-relationships` category with strict Task
+`relationshipRetrieval` bounds, complete source materialization and persisted
+final selection reports. See [bounded relationships](repository-relationships.md).
+Grant resolution/follow-up scheduling remains AEP-088/AEP-092 work.
 
 **Project:** AI Agent Engineering Platform (AEP)
 
@@ -23,8 +26,8 @@ Context expansion/follow-up scheduling remains AEP-088/AEP-091 work.
 Python definition evidence is available through the opt-in `python-definitions`
 context category and versioned Task `definitionRetrieval` bounds. See
 [Python definition indexing](python-definition-index.md) for the implemented
-lookup, source materialization, fallback, and inspection contracts. Relationship
-and call-graph selection elsewhere in this document remains future design.
+lookup, source materialization, fallback, and inspection contracts. Broader
+call-graph and semantic selection elsewhere in this document remains future design.
 
 **Status:** Draft
 

@@ -18,6 +18,11 @@ from typing import Any, Final
 from aep.python_definitions import (
     ANALYZER, MAX_SOURCE_BYTES, Definition, Diagnostic, DefinitionQuery, digest, extract,
 )
+from aep.repository_relationships import (
+    RelationshipBuildConfig, RelationshipGraph, RelationshipIndex,
+    RelationshipQuery, RelationshipResult, build_relationships,
+    validate_config as validate_relationship_config,
+)
 
 
 SNAPSHOT_API_VERSION: Final = "aep.dev/repository-knowledge/v1"
@@ -156,6 +161,7 @@ class RepositoryKnowledgeSnapshot:
     definitions: tuple[Definition, ...] = ()
     definition_diagnostics: tuple[Diagnostic, ...] = ()
     definition_analyzer: str = ANALYZER
+    relationships: RelationshipGraph | None = None
 
 
 class RepositoryScanError(Exception):
@@ -178,6 +184,7 @@ class MvpRepositoryScanner:
         *,
         ignored_directories: frozenset[str] = DEFAULT_IGNORED_DIRECTORIES,
         scanner_version: str = SCANNER_VERSION,
+        relationship_config: RelationshipBuildConfig | None = None,
     ) -> None:
         if not scanner_version:
             raise ValueError("scanner_version must not be empty")
@@ -185,6 +192,9 @@ class MvpRepositoryScanner:
             directory.casefold() for directory in ignored_directories
         )
         self._scanner_version = scanner_version
+        if relationship_config is not None and not isinstance(relationship_config, RelationshipBuildConfig):
+            raise TypeError("relationship_config must be a RelationshipBuildConfig")
+        self._relationship_config = relationship_config
 
     def scan(
         self,
@@ -249,6 +259,15 @@ class MvpRepositoryScanner:
             "definitions": [asdict(item) for item in definitions],
             "diagnostics": [asdict(item) for item in diagnostics]})
 
+        relationships = None
+        if self._relationship_config is not None:
+            relationships = build_relationships(paths, tuple(definitions),
+                _python_blobs(root, revision, paths, suffixes={".py", ".pyi", ".md"},
+                              max_document_bytes=self._relationship_config.max_document_bytes),
+                self._relationship_config,
+                excluded_paths=tuple(set(self._discover_paths(root, revision, include_ignored=True)) - set(paths)))
+            snapshot_version = digest({"definitionsSnapshot": snapshot_version,
+                                       "relationships": relationships.canonical()})
         return RepositoryKnowledgeSnapshot(
             api_version=SNAPSHOT_API_VERSION,
             snapshot_version=snapshot_version,
@@ -261,6 +280,7 @@ class MvpRepositoryScanner:
             test_command_hints=hints,
             definitions=tuple(definitions),
             definition_diagnostics=tuple(diagnostics),
+            relationships=relationships,
         )
 
     def _validate_repository_root(self, root: Path) -> None:
@@ -287,7 +307,7 @@ class MvpRepositoryScanner:
             )
         return _decode_git_output(result.stdout).strip()
 
-    def _discover_paths(self, root: Path, revision: str) -> tuple[str, ...]:
+    def _discover_paths(self, root: Path, revision: str, *, include_ignored: bool = False) -> tuple[str, ...]:
         result = _run_git(root, "ls-tree", "-r", "-z", "--full-tree", revision)
         if result.returncode != 0:
             raise RepositoryScanError(
@@ -306,7 +326,7 @@ class MvpRepositoryScanner:
             if object_type != b"blob" or mode == b"120000":
                 continue
             path = raw_path.decode("utf-8", errors="surrogateescape")
-            if self._is_ignored(path):
+            if not include_ignored and self._is_ignored(path):
                 continue
             discovered.append(path)
         return tuple(sorted(discovered, key=lambda value: (value.casefold(), value)))
@@ -377,6 +397,22 @@ class MvpRepositoryScanner:
         )
 
 
+def scanner_for_tasks(tasks: Iterable[object]) -> MvpRepositoryScanner:
+    """Resolve the optional analyzer from immutable Task versions before scanning."""
+    roots = None
+    for task in tasks:
+        data = getattr(task, "data", task)
+        spec = data["spec"]
+        if "repository-relationships" not in (*spec.get("requiredContext", ()), *spec.get("optionalContext", ())):
+            continue
+        config = validate_relationship_config(spec.get("relationshipRetrieval"))
+        selected = tuple(config["sourceRoots"])
+        if roots is not None and roots != selected:
+            raise ValueError("relationship Tasks must share one snapshot sourceRoots configuration")
+        roots = selected
+    return MvpRepositoryScanner(relationship_config=RelationshipBuildConfig(source_roots=roots) if roots is not None else None)
+
+
 def _normalize_timestamp(value: datetime | str | None) -> str:
     if value is None:
         value = datetime.now(timezone.utc)
@@ -410,9 +446,11 @@ def _decode_git_output(value: bytes) -> str:
     return value.decode("utf-8", errors="surrogateescape")
 
 
-def _python_blobs(root: Path, revision: str, paths: tuple[str, ...]) -> Iterable[tuple[str, bytes | None]]:
+def _python_blobs(root: Path, revision: str, paths: tuple[str, ...], *,
+                  suffixes: set[str] | None = None,
+                  max_document_bytes: int | None = None) -> Iterable[tuple[str, bytes | None]]:
     """Stream committed blobs through one Git process; input uses object IDs only."""
-    candidates = {path for path in paths if PurePosixPath(path).suffix in {".py", ".pyi"}}
+    candidates = {path for path in paths if PurePosixPath(path).suffix in (suffixes or {".py", ".pyi"})}
     if not candidates:
         return
     tree = _run_git(root, "ls-tree", "-r", "-z", "--full-tree", revision)
@@ -437,7 +475,8 @@ def _python_blobs(root: Path, revision: str, paths: tuple[str, ...]) -> Iterable
             if len(header) != 3 or header[:2] != [object_id, b"blob"]:
                 raise RepositoryScanError("invalid Python blob response")
             remaining = int(header[2])
-            oversized = remaining > MAX_SOURCE_BYTES
+            ceiling = max_document_bytes if path.endswith(".md") and max_document_bytes is not None else MAX_SOURCE_BYTES
+            oversized = remaining > ceiling
             content = bytearray()
             while remaining:
                 chunk = process.stdout.read(min(65536, remaining))
@@ -804,6 +843,11 @@ class DefinitionQueryResult:
 class RepositoryKnowledgeProvider(ABC):
     """Stable query boundary used by the Context Builder."""
 
+    def query_relationships(self, query: RelationshipQuery) -> RelationshipResult:
+        """Old providers explicitly lack this capability; never invent empty graphs."""
+        return RelationshipResult(query.repository_revision, query.snapshot_version,
+                                  "UNSUPPORTED", "", "")
+
     def lookup_definitions(self, query: DefinitionQuery) -> DefinitionQueryResult:
         raise NotImplementedError("provider does not support Python definitions")
 
@@ -842,6 +886,16 @@ class InMemoryRepositoryKnowledgeProvider(RepositoryKnowledgeProvider):
             raise ValueError("snapshot must be a RepositoryKnowledgeSnapshot")
         self._snapshot = snapshot
         self._records = self._snapshot_records(snapshot)
+        self._relationships = (RelationshipIndex(snapshot.relationships, snapshot.repository_revision,
+            snapshot.snapshot_version, snapshot.definitions) if snapshot.relationships is not None else None)
+
+    def query_relationships(self, query: RelationshipQuery) -> RelationshipResult:
+        if (query.repository_revision != self._snapshot.repository_revision or
+                query.snapshot_version != self._snapshot.snapshot_version):
+            raise ValueError("relationship revision/snapshot mismatch")
+        if self._relationships is None:
+            return super().query_relationships(query)
+        return self._relationships.query(query)
 
     def lookup_definitions(self, query: DefinitionQuery) -> DefinitionQueryResult:
         snapshot = self._snapshot
