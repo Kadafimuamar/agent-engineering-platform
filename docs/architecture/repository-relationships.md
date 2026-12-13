@@ -87,9 +87,19 @@ Competing parent modules remain ambiguous even when only one defines the request
 name. Attribute traversal cannot continue through an unsupported re-export or a
 resolved function/class as though it were a module.
 
+Analyzer version 4 collects enclosing-scope assignments from nested function,
+async-function and class headers, including decorators, defaults and class
+keywords. Lambda defaults are also inspected, even inside comprehensions;
+definition and lambda bodies remain separate scopes. Ordinary module attributes
+resolve only supported direct definitions, not submodule files merely present in
+the module map. `import pkg` alone cannot establish `pkg.helper`; explicit
+`import pkg.helper [as h]` or `from pkg import helper` can establish that target.
+Unbound attributes produce `UNBOUND_MODULE_ATTRIBUTE`; unsupported re-exports
+remain unresolved.
+
 The analyzer version changes snapshot identity; the query/report format and
-capability remain version 1. Persisted version 1 and 2 producer evidence stays
-readable. Rebuilds cannot silently substitute version 3 for an execution's pinned
+capability remain version 1. Persisted version 1 through 3 producer evidence stays
+readable. Rebuilds cannot silently substitute version 4 for an execution's pinned
 analyzer.
 
 Test hints use exact conventional paths documented in the
@@ -185,7 +195,10 @@ already supplies the source.
 
 `EXACT_LEXICAL` fallback reuses bounded exact file/definition lookup, then lexical
 candidates when seeds do not resolve or a historical provider lacks relationships.
-It uses the original node/result/byte/token allowance. A stale/mixed response,
+It uses the original node/result/byte/token allowance. Exact results are deduplicated
+by ID while accumulating seeds, so overlapping names do not consume the unique
+result cap or prevent later requested definitions from being considered.
+A stale/mixed response,
 invalid traversal, or digest mismatch fails binding validation instead of using
 fallback. `NONE` records an optional omission or fails a required missing category.
 Existing seeds with no supported edges remain useful source evidence.

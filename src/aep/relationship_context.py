@@ -259,7 +259,7 @@ def validate_node(node):
 
 def fallback_nodes(knowledge, query, event):
     from aep.context_builder import ContextInputValidationError, _require_result_binding
-    results = []
+    results, result_ids = [], set()
     result_limit = min(query.config["maxResults"], query.config["maxNodes"])
     for seed in query.seeds:
         if seed.mode == "PATH":
@@ -274,7 +274,12 @@ def fallback_nodes(knowledge, query, event):
         _require_result_binding(matches, query.repository_revision, query.snapshot_version)
         if len(matches) > result_limit:
             raise ContextInputValidationError("relationship fallback exceeded result bound")
-        results.extend(matches[:result_limit - len(results)])
+        for result in matches:
+            if result.id not in result_ids:
+                result_ids.add(result.id)
+                results.append(result)
+                if len(results) == result_limit:
+                    break
         if len(results) == result_limit:
             break
     if not results:

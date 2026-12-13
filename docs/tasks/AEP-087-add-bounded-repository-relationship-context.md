@@ -512,3 +512,45 @@ Review validation on Windows with CPython 3.12.1:
   136 passed.
 * All 11 changed-document local links, all 94 task statuses/counts and
   `git diff --check` passed.
+
+### Header Bindings, Module Attributes, And Unique Fallback Results
+
+Analyzer version 4 collects bindings from nested definition headers evaluated in
+the enclosing scope, including function/async defaults, decorators, class bases
+and keywords, and lambda defaults both directly and inside comprehensions.
+Nested definition bodies and lambda bodies do not contribute enclosing bindings.
+This prevents header assignment expressions from leaving a shadowed import
+available as deterministic reference evidence.
+
+Ordinary module attribute lookup now resolves supported direct definitions only.
+An existing submodule file does not establish an attribute after `import pkg`;
+the attribute remains `UNRESOLVED` with `UNBOUND_MODULE_ATTRIBUTE`. Explicit
+dotted imports and `from pkg import helper` still establish their supported
+module targets, including under namespace directories. Re-exports remain
+unsupported. The producer version distinguishes corrected snapshots while the
+query/report format stays version 1 and historical producer evidence is readable.
+
+On historical snapshots without relationship capability, exact fallback results
+are deduplicated by ID as seeds are accumulated, before the unique result cap is
+applied. Repeated NAME/QUALIFIED_NAME seeds cannot consume the slots needed for a
+later fitting definition. Existing snapshot-binding and provider bounds remain.
+
+Twenty-nine regressions cover header shadowing at module/function scope, nested
+body controls, bare versus explicit package/submodule imports with and without
+initializers, rejected provider traversal, and required/optional fallback with an
+oversized repeated method followed by a fitting definition. The new tests passed
+29 cases; before the fixes, 20 failed and 9 valid-binding controls passed.
+README and existing curated KnowledgeBase paths remain accurate. No schema,
+production Resource, derived snapshot, or validation-image input changes are
+needed.
+
+Review validation on Windows with CPython 3.12.1:
+
+* `.\.venv\Scripts\python.exe -m pytest tests/test_repository_relationships.py -k 'definition_header_assignments or nested_definition_body or package_attributes_require or exact_fallback_counts' -q --tb=short`:
+  29 passed.
+* `.\.venv\Scripts\python.exe -m pytest -q`: 2,032 passed, 4 skipped.
+* `.\.venv\Scripts\python.exe -m pytest tests/test_repository_relationships.py -q --tb=short`:
+  165 passed.
+* Direct package/module definition attributes still resolve; all 11
+  changed-document local links, all 94 task statuses/counts and
+  `git diff --check` passed.

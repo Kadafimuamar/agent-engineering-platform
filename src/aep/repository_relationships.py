@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 from aep.python_definitions import Definition, decode_source, digest, issue_identifiers, source_lines
 
 
-PRODUCER = f"python-relationships/3;syntax=3.12;parser={sys.version_info[:3]}"
+PRODUCER = f"python-relationships/4;syntax=3.12;parser={sys.version_info[:3]}"
 KINDS = ("CONTAINS", "IMPORTS", "REFERENCES", "TEST_HINT", "DOCUMENT_HINT")
 LIMITS = {"maxSeeds": 64, "maxHops": 3, "maxNodes": 256, "maxEdges": 2048,
           "maxResults": 100, "maxUnitBytes": 262144, "maxTotalBytes": 1048576,
@@ -354,7 +354,7 @@ def build_relationships(paths: tuple[str, ...], definitions: tuple[Definition, .
         path_counts[edge.occurrence_path] += 1
         return True
 
-    def resolve_target(locator, relative=False, *, check_bindings=False, module_only=False):
+    def resolve_target(locator, relative=False, *, check_bindings=False, module_only=False, attribute_only=False):
         if len(locator) > 512:
             return None, "UNRESOLVED", "IDENTIFIER_LIMIT", (), False
         parts = locator.split(".")
@@ -370,7 +370,7 @@ def build_relationships(paths: tuple[str, ...], definitions: tuple[Definition, .
                 return None, "AMBIGUOUS", "DUPLICATE_PARENT_MODULE", tuple(ordered[:config.max_candidates]), len(ordered) > config.max_candidates
             if entries and nodes[entries[0]].path.rsplit("/", 1)[-1] not in {"__init__.py", "__init__.pyi"}:
                 return None, "UNRESOLVED", "NON_PACKAGE_PARENT", (), False
-        candidates = set(modules.get(locator, ()))
+        candidates = set() if attribute_only else set(modules.get(locator, ()))
         module, _, name = locator.rpartition(".")
         parents = modules.get(module, ())
         if (check_bindings or module_only) and parents:
@@ -402,6 +402,8 @@ def build_relationships(paths: tuple[str, ...], definitions: tuple[Definition, .
             return ordered[0], "RESOLVED", "STATIC_BINDING", (), False
         if ordered:
             return None, "AMBIGUOUS", "DUPLICATE_TARGET", tuple(ordered[:config.max_candidates]), len(ordered) > config.max_candidates
+        if attribute_only:
+            return None, "UNRESOLVED", "UNBOUND_MODULE_ATTRIBUTE", (), False
         local_parent = any(prefix in modules for prefix in prefixes)
         return None, "UNRESOLVED" if relative or local_parent else "EXTERNAL", "MISSING_LOCAL_TARGET" if relative or local_parent else "OUTSIDE_MODULE_MAP", (), False
 
@@ -416,10 +418,12 @@ def build_relationships(paths: tuple[str, ...], definitions: tuple[Definition, .
             if resolved[1] == "RESOLVED":
                 if nodes[resolved[0]].kind != "FILE":
                     return None, "UNRESOLVED", "UNSUPPORTED_ATTRIBUTE", (), False
-            elif not (resolved[2] in {"OUTSIDE_MODULE_MAP", "MISSING_LOCAL_TARGET"} and locator in namespace_prefixes and locator not in modules):
+            else:
+                if resolved[2] in {"OUTSIDE_MODULE_MAP", "MISSING_LOCAL_TARGET"} and locator in namespace_prefixes and locator not in modules:
+                    return None, "UNRESOLVED", "UNBOUND_MODULE_ATTRIBUTE", (), False
                 return resolved
             locator += "." + attribute
-            resolved = resolve_target(locator, relative, check_bindings=True)
+            resolved = resolve_target(locator, relative, check_bindings=True, attribute_only=True)
         return resolved
 
     for path, raw in blobs:
@@ -534,8 +538,12 @@ def build_relationships(paths: tuple[str, ...], definitions: tuple[Definition, .
                     if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                         d = by_position.get((path, child.lineno, child.col_offset))
                         bindings[child.name].append(("definition", d.key) if direct and scope is tree and d else None)
+                        body_nodes = set(child.body)
+                        pending.extend((c, False) for c in ast.iter_child_nodes(child)
+                                       if c not in body_nodes and c not in getattr(child, "type_params", ()))
                         continue
                     if isinstance(child, ast.Lambda):
+                        pending.extend((c, False) for c in [*child.args.defaults, *child.args.kw_defaults] if c is not None)
                         continue
                     if isinstance(child, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                         # Walrus targets escape all enclosing comprehensions into
@@ -544,6 +552,7 @@ def build_relationships(paths: tuple[str, ...], definitions: tuple[Definition, .
                         while expressions:
                             expression = expressions.pop()
                             if isinstance(expression, ast.Lambda):
+                                expressions.extend(c for c in [*expression.args.defaults, *expression.args.kw_defaults] if c is not None)
                                 continue
                             if isinstance(expression, ast.NamedExpr):
                                 bindings[expression.target.id].append(None)

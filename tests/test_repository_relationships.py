@@ -762,3 +762,78 @@ def test_comprehension_iteration_and_lambda_bindings_do_not_escape(expression):
     g, _ = graph({"helper.py": b"def helper(): return 1\n", "consumer.py": source.encode()})
     references = [e for e in g.edges if e.occurrence_path == "consumer.py" and e.kind == "REFERENCES" and e.locator == "helper"]
     assert len(references) == 1 and references[0].status == "RESOLVED"
+
+
+@pytest.mark.parametrize("declaration", [
+    "def inner(value=(helper := 42)): pass",
+    "async def inner(*, value=(helper := 42)): pass",
+    "@(helper := decorate)\ndef inner(): pass",
+    "class Inner((helper := Base)): pass",
+    "class Inner(metaclass=(helper := Meta)): pass",
+    "inner = lambda value=(helper := 42): None",
+    "inner = [lambda value=(helper := value): None for value in values]",
+])
+@pytest.mark.parametrize("local", [False, True])
+def test_definition_header_assignments_shadow_enclosing_imports(declaration, local):
+    body = declaration + "\nhelper()\n"
+    source = "from helper import helper\n" + ("def run():\n" + "".join("    " + line + "\n" for line in body.splitlines()) if local else body)
+    g, definitions = graph({"helper.py": b"def helper(): pass\n", "consumer.py": source.encode()})
+    calls = [e for e in g.edges if e.kind == "REFERENCES" and e.occurrence_path == "consumer.py" and e.locator == "helper"]
+    assert len(calls) == 1 and calls[0].status == "UNRESOLVED"
+    assert calls[0].reason == "SHADOWED_OR_CONDITIONAL_BINDING"
+    response = query(RelationshipIndex(g, "rev", "snapshot", definitions), seeds=[{
+        "mode": "QUALIFIED_NAME", "value": "run", "path": "consumer.py"}] if local else [{"mode": "PATH", "value": "consumer.py"}],
+        direction="OUTGOING", edgeKinds=["REFERENCES"])
+    assert {n.node.path for n in response.nodes} == {"consumer.py"}
+
+
+@pytest.mark.parametrize("declaration", [
+    "def inner():\n    helper = 42",
+    "class Inner:\n    helper = 42",
+    "inner = lambda: (helper := 42)",
+])
+def test_nested_definition_body_assignments_do_not_shadow_enclosing_imports(declaration):
+    source = "from helper import helper\ndef run():\n" + "".join("    " + line + "\n" for line in declaration.splitlines()) + "    return helper()\n"
+    g, _ = graph({"helper.py": b"def helper(): pass\n", "consumer.py": source.encode()})
+    calls = [e for e in g.edges if e.kind == "REFERENCES" and e.occurrence_path == "consumer.py" and e.locator == "helper"]
+    assert len(calls) == 1 and calls[0].status == "RESOLVED"
+
+
+@pytest.mark.parametrize("consumer, resolves", [
+    ("import pkg\ndef run(): return pkg.helper.normalize(1)\n", False),
+    ("import pkg as p\ndef run(): return p.helper.normalize(1)\n", False),
+    ("import pkg.helper\ndef run(): return pkg.helper.normalize(1)\n", True),
+    ("import pkg.helper as h\ndef run(): return h.normalize(1)\n", True),
+    ("from pkg import helper as h\ndef run(): return h.normalize(1)\n", True),
+])
+@pytest.mark.parametrize("namespace", [False, True])
+def test_package_attributes_require_explicit_submodule_imports(consumer, resolves, namespace):
+    files = {"pkg/helper.py": b"def normalize(v): return v\n", "consumer.py": consumer.encode()}
+    if not namespace:
+        files["pkg/__init__.py"] = b""
+    g, definitions = graph(files)
+    refs = [e for e in g.edges if e.kind == "REFERENCES" and e.occurrence_path == "consumer.py"]
+    assert len(refs) == 1
+    if resolves:
+        assert refs[0].status == "RESOLVED"
+    else:
+        assert refs[0].status == "UNRESOLVED" and refs[0].target is None
+        response = query(RelationshipIndex(g, "rev", "snapshot", definitions),
+            seeds=[{"mode": "QUALIFIED_NAME", "value": "run", "path": "consumer.py"}], direction="OUTGOING", edgeKinds=["REFERENCES"])
+        assert {n.node.path for n in response.nodes} == {"consumer.py"}
+
+
+@pytest.mark.parametrize("optional", [False, True])
+def test_exact_fallback_counts_unique_candidates_before_result_limit(tmp_path, optional):
+    _initialize_repository(tmp_path)
+    _write(tmp_path, "service.py", "class Service:\n    def handle(self):\n        # " + "padding" * 100 + "\n        return 1\n\ndef small(): return 1\n")
+    snapshot = MvpRepositoryScanner().scan(tmp_path, revision=_commit(tmp_path))
+    bound = tmp_path, snapshot, InMemoryRepositoryKnowledgeProvider(snapshot)
+    config = {"seedMode": "EXPLICIT", "seeds": [{"mode": "NAME", "value": "handle"},
+        {"mode": "QUALIFIED_NAME", "value": "Service.handle"}, {"mode": "NAME", "value": "small"}],
+        "maxResults": 2, "maxUnitBytes": 100, "fallback": "EXACT_LEXICAL"}
+    package = context(bound, config, optional=optional)
+    assert [e["content"]["source"]["symbol"] for e in source_elements(package)] == ["small"]
+    assert report(package)["fallback"] == "EXACT_LEXICAL"
+    assert [o["reason"] for o in report(package)["outcomes"]] == ["UNIT_BYTE_LIMIT", "MATERIALIZED"]
+    assert package == context(bound, config, optional=optional)
