@@ -143,12 +143,23 @@ class LocalSemanticIndex:
 
     def inspect(self, record_id: str | None = None) -> list[dict] | dict:
         with self._db() as db:
+            has_queries = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='semantic_queries'").fetchone()
+            if has_queries:
+                rows = db.execute("SELECT body FROM semantic_queries ORDER BY id").fetchall()
+                queries = [json.loads(row[0]) for row in rows]
+                if record_id is not None:
+                    found = next((q for q in queries if q["id"] == record_id), None)
+                    if found is not None:
+                        return found
+            else:
+                queries = []
             if record_id is not None:
                 row = db.execute("SELECT body FROM evidence WHERE id=?", (record_id,)).fetchone()
                 if row is None:
                     raise EmbeddingError("EVIDENCE_UNAVAILABLE")
                 return json.loads(row[0])
-            return [json.loads(row[0]) for row in db.execute("SELECT body FROM evidence ORDER BY id")]
+            return sorted([json.loads(row[0]) for row in db.execute("SELECT body FROM evidence ORDER BY id")] + queries,
+                          key=lambda r: r["id"])
 
     def invalidate(self, generation_id: str) -> None:
         with self._db() as db:

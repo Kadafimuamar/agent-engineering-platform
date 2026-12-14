@@ -112,6 +112,7 @@ class ContextBuilder:
         expected_context_identities: Mapping[tuple[str, str, str], str] | None = None,
         require_reused_context: bool = False,
         require_expected_context_identity: bool = False,
+        hybrid_retriever=None,
     ) -> None:
         if not isinstance(repository_knowledge, RepositoryKnowledgeProvider):
             raise TypeError("repository_knowledge must implement RepositoryKnowledgeProvider")
@@ -132,6 +133,7 @@ class ContextBuilder:
         self._expected_context_identities = dict(expected_context_identities or {})
         self._require_reused_context = require_reused_context
         self._require_expected_context_identity = require_expected_context_identity
+        self._hybrid_retriever = hybrid_retriever
 
     def build(
         self,
@@ -198,6 +200,8 @@ class ContextBuilder:
             raise ContextInputValidationError(
                 f"context cannot be both required and optional: {overlap!r}"
             )
+        if "hybridRetrieval" in task_spec and "candidate-files" not in required | optional:
+            raise ContextInputValidationError("hybridRetrieval requires candidate-files context")
         _validate_inputs(
             task_data=task_data,
             task_execution=task_execution,
@@ -212,6 +216,21 @@ class ContextBuilder:
         task_ref = _resource_ref(task_data)
         repository_revision = workflow_execution["repositoryRevision"]
         task_execution_id = task_execution["id"]
+        if "hybridRetrieval" in task_spec and self._runtime_store is not None:
+            published = [p for p in self._runtime_store.list_by_task_execution(task_execution_id)
+                         if p.get("kind") == "ContextPackage"]
+            if published:
+                prior = _json_copy(published[0])
+                tasks = [e.get("content") for e in prior["elements"] if e["type"] == "task"]
+                events = [e.get("content") for e in prior["elements"] if e["type"] == "event"]
+                if (prior["taskRef"] != task_ref or prior["repositoryRevision"] != repository_revision
+                        or prior["tokenBudget"] != token_budget or task_data not in tasks
+                        or event is not None and _json_copy(event) not in events):
+                    raise ImmutableContextPackageError("HYBRID_REPLAY_INPUT_MISMATCH")
+                _validate_context_package(prior)
+                return _freeze(prior)
+            if task_execution.get("contextPackageId"):
+                raise RequiredContextError("HYBRID_REPLAY_RESULTS_UNAVAILABLE")
         correlation = propagation_fields(
             workflow_execution, task_execution_id=task_execution_id
         )
@@ -369,6 +388,21 @@ class ContextBuilder:
         )
         repository_results: dict[str, tuple[KnowledgeResult, ...]] = {}
         for name in requested_repository:
+            if name == "candidate-files" and "hybridRetrieval" in task_spec:
+                if self._hybrid_retriever is None:
+                    raise RequiredContextError("HYBRID_RETRIEVER_UNAVAILABLE")
+                report = self._hybrid_retriever.retrieve(knowledge=self._repository_knowledge,
+                    task=task_data, event=event, workflow=workflow_execution,
+                    execution=task_execution, terms=terms)
+                target = mandatory if name in required else optional_candidates
+                for candidate in report["candidates"]:
+                    target.append((name, {"type": "repository", "content": {
+                        "source": {k: candidate[k] for k in ("path", "startLine", "endLine")},
+                        "hybridCandidate": candidate}, "provenance": _json_copy(base_provenance)}))
+                mandatory.append(("task", {"type": "repository", "content": {
+                    "hybridRetrieval": {k: v for k, v in report.items() if k != "candidates"}},
+                    "provenance": _json_copy(base_provenance)}))
+                continue
             if name == "planning-evidence":
                 continue
             results = self._query_repository(name, terms)

@@ -15,6 +15,13 @@
       "required": ["objective", "outputs"],
       "allOf": [
         {
+          "if": {"required": ["hybridRetrieval"]},
+          "then": {"anyOf": [
+            {"required": ["requiredContext"], "properties": {"requiredContext": {"contains": {"const": "candidate-files"}}}},
+            {"required": ["optionalContext"], "properties": {"optionalContext": {"contains": {"const": "candidate-files"}}}}
+          ]}
+        },
+        {
           "if": {"anyOf": [
             {"properties": {"requiredContext": {"contains": {"const": "repository-relationships"}}}, "required": ["requiredContext"]},
             {"properties": {"optionalContext": {"contains": {"const": "repository-relationships"}}}, "required": ["optionalContext"]}
@@ -85,6 +92,7 @@
         }
       ],
       "properties": {
+        "hybridRetrieval": {"$ref": "./hybrid-retrieval.schema.json"},
         "relationshipRetrieval": {"$ref": "./relationship-retrieval.schema.json"},
         "executionContract": {
           "const": "intent-grounded/v1"

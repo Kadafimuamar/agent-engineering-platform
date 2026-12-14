@@ -1,0 +1,29 @@
+{
+  "maxCandidates": 10,
+  "lexicalLimit": 10,
+  "semanticLimit": 10,
+  "maxPerPath": 10,
+  "maxBytes": 100000,
+  "maxTokens": 100000,
+  "maxQueryBytes": 16000,
+  "maxQueryTokens": 16000,
+  "rankConstant": 60,
+  "lexicalWeight": 1,
+  "semanticWeight": 1,
+  "exactSlots": 2,
+  "version": "1",
+  "generationId": "selected-generation",
+  "semanticThreshold": -1,
+  "pathPrefixes": [],
+  "suffixes": [],
+  "fallbackErrors": [],
+  "disclosure": {
+    "repository": "github:acme/widgets",
+    "provider": "openai",
+    "modelRef": {
+      "kind": "Model",
+      "name": "repository-embedding",
+      "version": "1.0.0"
+    }
+  }
+}

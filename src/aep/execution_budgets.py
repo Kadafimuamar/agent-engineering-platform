@@ -263,6 +263,7 @@ class TaskBudgetManager:
         model: Any,
         initialize: bool = True,
         require_pinned_pricing: bool = False,
+        track_unbounded: bool = False,
     ) -> "TaskBudget | None":
         workflow_resource = self._resource(workflow_execution.get("workflowRef"))
         task_spec = task.data.get("spec") if isinstance(task.data.get("spec"), Mapping) else {}
@@ -294,7 +295,7 @@ class TaskBudgetManager:
             model_token_limit=model_spec.get("tokenLimit"),
             model_pricing=pricing,
         )
-        if not resolved.has_limits():
+        if not resolved.has_limits() and not track_unbounded:
             return None
         timestamp = self._clock()
         if initialize:

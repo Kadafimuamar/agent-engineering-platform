@@ -1,6 +1,12 @@
 # AEP-070: Add Hybrid Semantic And Lexical Context Retrieval
 
-**Status:** Not Started
+**Status:** In Progress
+
+Implementation is in progress. The opt-in API, Task policy schema, query
+evidence, fusion and Context Builder integration are implemented; see
+[hybrid context retrieval](../architecture/hybrid-context-retrieval.md).
+Production composition, expanded regression coverage and interrupted budget
+reservation recovery remain to be verified before completion.
 
 ## Context
 

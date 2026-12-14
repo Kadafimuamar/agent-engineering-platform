@@ -33,6 +33,22 @@ AGENT_REF = {"kind": "Agent", "name": "issue-analyzer", "version": "1.0.0"}
 MODEL_REF = {"kind": "Model", "name": "default-reasoning", "version": "1.0.0"}
 
 
+def test_embedding_can_track_unbounded_usage_without_pinning_cognitive_model():
+    store, workflow, task, resources = budget_runtime()
+    budget = TaskBudgetManager(store, resources, lambda: TIMESTAMP).prepare(
+        workflow_execution=workflow, task_execution=task,
+        task=resources.get(ResourceRef.from_mapping(TASK_REF)),
+        agent=resources.get(ResourceRef.from_mapping(AGENT_REF)),
+        model=resources.get(ResourceRef.from_mapping(MODEL_REF)),
+        initialize=False, track_unbounded=True)
+    assert budget is not None
+    budget.preflight(estimated_input_tokens=50, configured_output_token_limit=0,
+                     configured_provider_attempts=1, timestamp=TIMESTAMP)
+    budget.record(input_tokens=12, output_tokens=0, timestamp=TIMESTAMP)
+    assert "executionBudget" not in store.get(TASK_ID)
+    assert store.get(WORKFLOW_ID)["budgetConsumption"]["tasks"]["Task|analyze-issue|1.0.0"]["inputTokens"] == 12
+
+
 def test_nested_scope_precedence_is_most_restrictive_and_attributed() -> None:
     resolved = resolve_execution_budget(
         workflow_budget={"maxModelInvocations": 10, "maxInputTokens": 1000},
