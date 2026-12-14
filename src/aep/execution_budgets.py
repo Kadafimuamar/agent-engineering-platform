@@ -984,11 +984,11 @@ class TaskBudget:
         remaining_output = self._minimum_remaining(
             state, "maxOutputTokens", "outputTokens", "reservedOutputTokens"
         )
-        if remaining_output is not None:
+        if remaining_output is not None and configured_output_token_limit != 0:
             attempt_limit = min(attempt_limit, max(1, int(remaining_output)))
 
         per_attempt_output = configured_output_token_limit
-        if remaining_output is not None:
+        if remaining_output is not None and configured_output_token_limit != 0:
             output_cap = max(1, int(remaining_output) // attempt_limit)
             per_attempt_output = max(
                 1,
@@ -1031,7 +1031,7 @@ class TaskBudget:
                 minimum_cost = _estimate_cost(
                     self.resolved.model_pricing,
                     estimated_input_tokens,
-                    per_attempt_output or 1,
+                    per_attempt_output if per_attempt_output is not None else 1,
                 )
                 if minimum_cost <= 0:
                     break
@@ -1039,14 +1039,14 @@ class TaskBudget:
                 if max_by_cost >= attempt_limit:
                     break
                 attempt_limit = max(1, max_by_cost)
-                if remaining_output is not None:
+                if remaining_output is not None and configured_output_token_limit != 0:
                     output_cap = max(1, int(remaining_output) // attempt_limit)
                     per_attempt_output = max(
                         1,
                         min(configured_output_token_limit or output_cap, output_cap),
                     )
 
-        if state.get("boundOutputByCost") and remaining_cost is not None and self.resolved.model_pricing:
+        if state.get("boundOutputByCost") and remaining_cost is not None and self.resolved.model_pricing and configured_output_token_limit != 0:
             pricing = self.resolved.model_pricing
             output_price = _decimal(pricing["outputPerMillionTokens"]) / Decimal(1_000_000)
             if output_price > 0:
@@ -1062,7 +1062,7 @@ class TaskBudget:
         priced_output_tokens = (
             reserved_output
             if remaining_output is not None
-            else int(per_attempt_output or 1) * attempt_limit
+            else int(per_attempt_output if per_attempt_output is not None else 1) * attempt_limit
         )
         reserved_cost = (
             _estimate_cost(
@@ -1341,7 +1341,7 @@ def _check_scope(
     checks = (
         ("maxModelInvocations", "modelInvocations", "reservedModelInvocations", 1),
         ("maxInputTokens", "inputTokens", "reservedInputTokens", estimated_input_tokens),
-        ("maxOutputTokens", "outputTokens", "reservedOutputTokens", 1),
+        ("maxOutputTokens", "outputTokens", "reservedOutputTokens", 0 if configured_output_token_limit == 0 else 1),
     )
     if required_allowance is not None:
         checks = tuple((field, consumed, reserved, required_allowance[consumed])
@@ -1385,7 +1385,7 @@ def _check_scope(
                 message="monetary budget requires reliable Model pricing metadata",
             )
         minimum_cost = (required_allowance["costUsd"] if required_allowance is not None
-                        else _estimate_cost(pricing, estimated_input_tokens, 1))
+                        else _estimate_cost(pricing, estimated_input_tokens, 0 if configured_output_token_limit == 0 else 1))
         consumed_cost = _cost_total(
             record.get("costUsd", 0.0), record.get("reservedCostUsd", 0.0)
         )

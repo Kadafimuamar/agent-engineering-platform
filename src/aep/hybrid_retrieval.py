@@ -197,14 +197,17 @@ class HybridRetriever:
                 self._save(record)
             budget.preflight(estimated_input_tokens=tokens, configured_output_token_limit=0,
                              configured_provider_attempts=1, timestamp=_now())
+            deadline = self.index.clock() + model["spec"]["timeoutMs"] / 1000
             decision = self.coordinator.admit(now=self.index.clock(),
-                deadline=self.index.clock() + model["spec"]["timeoutMs"] / 1000,
+                deadline=deadline,
                 estimated_input_tokens=tokens, output_token_allowance=0)
-            if not decision.admitted or decision.eligible_at > self.index.clock():
+            if not decision.admitted:
                 budget.release()
                 raise EmbeddingError("ADMISSION_BLOCKED")
+            while self.index.clock() < decision.eligible_at:
+                self.index.sleep(min(1.0, decision.eligible_at - self.index.clock()))
             recheck = self.coordinator.revalidate(now=self.index.clock(),
-                deadline=self.index.clock() + model["spec"]["timeoutMs"] / 1000)
+                deadline=deadline)
             if not recheck.admitted or recheck.eligible_at > self.index.clock():
                 budget.release()
                 raise EmbeddingError("ADMISSION_BLOCKED")
@@ -215,9 +218,9 @@ class HybridRetriever:
             response = None
             try:
                 response = self.provider.embed(model=model, inputs=(text,), dimensions=config["dimensions"],
-                                               timeout_ms=model["spec"]["timeoutMs"])
+                                               timeout_ms=max(1, int((deadline-self.index.clock())*1000)))
                 vector = validate_vectors(response, 1, config["dimensions"], config["normalization"])[0]
-                if self.index.clock() - started > model["spec"]["timeoutMs"] / 1000:
+                if self.index.clock() > deadline:
                     raise EmbeddingError("TIMEOUT")
                 record["queryVectorDigest"] = digest(vector)
                 # Persist vector before retrieval: later recovery must never re-embed.
@@ -225,7 +228,8 @@ class HybridRetriever:
                     db.execute("INSERT OR IGNORE INTO embeddings VALUES(?,?)", (digest(vector), _json(vector)))
                 self._save(record)
             finally:
-                actual = response.input_tokens if response and response.input_tokens is not None else tokens
+                reported = getattr(response, "input_tokens", None)
+                actual = reported if type(reported) is int and reported >= 0 else tokens
                 record["consumption"] = budget.record(input_tokens=actual, output_tokens=0,
                     latency_ms=max(0, int((self.index.clock()-started)*1000)), timestamp=_now())
                 self._save(record)
@@ -261,7 +265,7 @@ class HybridRetriever:
         from aep.repository_knowledge import CandidateFileQuery
         p = record["policy"]
         results = knowledge.search_candidate_files(CandidateFileQuery(terms=terms, limit=p["lexicalLimit"]))
-        hits = []
+        groups = []
         with self.index._db() as db:
             rows = db.execute("SELECT body FROM membership WHERE generation=? ORDER BY chunk_id",
                               (generation.get("id", ""),)).fetchall()
@@ -287,11 +291,18 @@ class HybridRetriever:
                 matched = [{"path": path, "startLine": 1, "endLine": max(1, len(raw.splitlines())),
                             "contentDigest": "sha256:" + actual, "fileDigest": "sha256:" + actual,
                             "byteCount": len(raw)}]
-            for source in matched:
+            hits = []
+            for source in sorted(matched, key=lambda s: (s["startLine"], s["endLine"], s["contentDigest"])):
                 if source["path"] == path and self._allowed(source, p):
                     hits.append({**source, "score": result.score, "exact": any(
                         term.casefold() == path.casefold() or term.casefold() in
                         re.split(r"[^a-z0-9_-]+", path.casefold()) for term in terms),
                         "lexicalReasons": list(provenance.traversal_path),
                         "revision": record["revision"], "snapshot": record["snapshot"]})
-        return hits[:p["lexicalLimit"]]
+                    if len(hits) == min(p["maxPerPath"], p["lexicalLimit"]):
+                        break
+            groups.append(hits)
+        # Give every lexical file its first chunk before expanding any file.
+        from itertools import islice
+        return list(islice((group[i] for i in range(min(p["maxPerPath"], p["lexicalLimit"]))
+                           for group in groups if i < len(group)), p["lexicalLimit"]))

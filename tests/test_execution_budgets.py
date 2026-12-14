@@ -33,6 +33,36 @@ AGENT_REF = {"kind": "Agent", "name": "issue-analyzer", "version": "1.0.0"}
 MODEL_REF = {"kind": "Model", "name": "default-reasoning", "version": "1.0.0"}
 
 
+def test_input_only_work_preserves_output_for_concurrent_cognitive_work():
+    store, workflow, task, resources = budget_runtime(workflow_budget={"maxOutputTokens": 100})
+    embedding = prepare(store, resources, workflow, task)
+    reservation = embedding.preflight(estimated_input_tokens=10, configured_output_token_limit=0,
+                                     configured_provider_attempts=1, timestamp=TIMESTAMP)
+    assert reservation.effective_output_token_limit == reservation.reserved_output_tokens == 0
+    cognitive = prepare(store, resources, workflow, task)
+    assert cognitive.preflight(estimated_input_tokens=10, configured_output_token_limit=100,
+                               timestamp=TIMESTAMP).reserved_output_tokens == 100
+    # Input-only work remains admissible even when all output is reserved.
+    assert prepare(store, resources, workflow, task).preflight(
+        estimated_input_tokens=10, configured_output_token_limit=0,
+        timestamp=TIMESTAMP).reserved_output_tokens == 0
+
+
+@pytest.mark.parametrize("output_ceiling", [None, 100])
+def test_input_only_cost_reservation_excludes_output(output_ceiling):
+    limits = {"maxCostUsd": .001}
+    if output_ceiling is not None:
+        limits["maxOutputTokens"] = output_ceiling
+    store, workflow, task, resources = budget_runtime(workflow_budget=limits, model_pricing={
+        "inputPerMillionTokens": 100, "outputPerMillionTokens": 1000000,
+        "currency": "USD", "source": "fixture"})
+    reservation = prepare(store, resources, workflow, task).preflight(
+        estimated_input_tokens=10, configured_output_token_limit=0,
+        configured_provider_attempts=1, timestamp=TIMESTAMP)
+    assert reservation.reserved_cost_usd == pytest.approx(.001)
+    assert reservation.reserved_output_tokens == 0
+
+
 def test_embedding_can_track_unbounded_usage_without_pinning_cognitive_model():
     store, workflow, task, resources = budget_runtime()
     budget = TaskBudgetManager(store, resources, lambda: TIMESTAMP).prepare(

@@ -34,6 +34,11 @@ metadata byte or token bounds and records the exclusion reason. Candidate
 metadata uses the same conservative byte-based token estimate. Candidate text
 is not automatically authorized as planning evidence or an editable target.
 
+Chunk expansion takes at most `maxPerPath` chunks per lexical file, ordered by
+range and content digest, and fills the lexical chunk window in rounds across
+files. Every matching file gets its first chunk before another gets a second.
+This preserves later lexical files when early matches contain many chunks.
+
 `SemanticQuery` records are persisted in the index SQLite store, independently
 of index builds. Query identity includes requesting execution, Task version,
 canonical projection digest, lexical terms digest, snapshot and normalized
@@ -50,6 +55,18 @@ requires the revision-bound reader when generation membership cannot be used.
 Disclosure denial and budget rejection never trigger fallback. Inspect records
 with `aep semantic --index-file <sqlite-file> list` or `show <semantic-query-id>`;
 query text, vectors and source bodies are absent from the evidence.
+
+An admitted query waits for its reserved eligibility time and revalidates against
+the original deadline before dispatch. Embeddings explicitly reserve zero output
+tokens, leaving output capacity available for concurrent cognitive work. Invalid
+reported input usage reconciles the dispatched attempt using its conservative
+reservation and retains the original `INVALID_RESPONSE` failure.
+
+ContextPackage content contains the stable retrieval projection: policy, Task
+reference, source/query/vector identities, mode, ranks and selection outcomes.
+Query runtime IDs, timestamps, budget usage and execution ownership remain in
+the durable SemanticQuery record. Rebuild identity therefore compares retrieval
+inputs and results across executions without depending on call timing or cost.
 
 Implementation coverage is tracked in AEP-070. Production runtime composition,
 expanded exact identifier fixtures, and interrupted reservation recovery still

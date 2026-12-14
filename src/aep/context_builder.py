@@ -400,7 +400,10 @@ class ContextBuilder:
                         "source": {k: candidate[k] for k in ("path", "startLine", "endLine")},
                         "hybridCandidate": candidate}, "provenance": _json_copy(base_provenance)}))
                 mandatory.append(("task", {"type": "repository", "content": {
-                    "hybridRetrieval": {k: v for k, v in report.items() if k != "candidates"}},
+                    "hybridRetrieval": {k: report[k] for k in (
+                        "taskRef", "revision", "snapshot", "policy", "queryDigest", "termsDigest",
+                        "derivationVersion", "indexBinding", "queryVectorDigest", "mode", "degradedReason",
+                        "outcomes", "status", "outcome") if k in report}},
                     "provenance": _json_copy(base_provenance)}))
                 continue
             if name == "planning-evidence":

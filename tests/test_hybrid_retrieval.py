@@ -170,8 +170,12 @@ def test_context_builder_integration():
     t = task("analyze", ["candidate-files"])
     t["spec"]["hybridRetrieval"] = policy()
     class Retriever:
+        mode = "HYBRID"
         def retrieve(self, **kwargs):
-            return {"id": "semantic-query-example", "mode": "HYBRID", "candidates": [
+            return {"id": "semantic-query-" + kwargs["execution"]["id"],
+                "taskExecutionId": kwargs["execution"]["id"], "workflowExecutionId": kwargs["workflow"]["id"],
+                "createdAt": kwargs["execution"]["createdAt"], "consumption": {"latencyMs": len(kwargs["execution"]["id"])},
+                "mode": self.mode, "candidates": [
                 {"path": "src/session.py", "startLine": 1, "endLine": 2,
                  "selectionReason": "SEMANTIC", "contentDigest": "sha256:test"}]}
     builder = ContextBuilder(repository_knowledge=knowledge_provider(),
@@ -180,3 +184,88 @@ def test_context_builder_integration():
                            event=event(), created_at=CREATED_AT)
     assert any("hybridCandidate" in e["content"] for e in result["elements"])
     assert not any("planningEvidence" in e["content"] for e in result["elements"])
+    from aep.context_identity import context_identity
+    replay_workflow, replay_execution = workflow_execution(), task_execution(t)
+    replay_workflow["id"] = "workflowexecution-dddddddddddd"
+    replay_execution.update(id="taskexecution-eeeeeeeeeeee", workflowExecutionId=replay_workflow["id"])
+    replay_builder = ContextBuilder(repository_knowledge=knowledge_provider(),
+        artifact_store=InMemoryGeneratedArtifactStore(), hybrid_retriever=Retriever(),
+        expected_context_identities={("Task", "analyze", "1.0.0"): context_identity(result)})
+    rebuilt = replay_builder.build(
+            task=t, task_execution=replay_execution, workflow_execution=replay_workflow,
+            event=event(), created_at=CREATED_AT)
+    assert context_identity(rebuilt) == context_identity(result)
+    from aep.context_builder import ContextInputValidationError
+    Retriever.mode = "LEXICAL_ONLY"
+    with pytest.raises(ContextInputValidationError, match="identity mismatch"):
+        replay_builder.build(task=t, task_execution=replay_execution, workflow_execution=replay_workflow,
+                             event=event(), created_at=CREATED_AT)
+
+
+def retrieval_case(setup, provider=None, budget=None):
+    record = build(setup)
+    _, resources, snapshot, index = setup
+    p = policy()
+    p["generationId"] = record["generationId"]
+    retriever = HybridRetriever(index=index, resources=resources, knowledge_ref=KNOWLEDGE,
+        provider=provider or Provider(), coordinator=ProcessLocalModelAdmissionCoordinator(
+            requests_per_minute=100000, tokens_per_minute=100000000), budget_factory=lambda *args: budget or Budget())
+    args = dict(knowledge=InMemoryRepositoryKnowledgeProvider(snapshot, semantic_index=index),
+        task={"metadata": {"name": "analyze", "version": "1.0.0"}, "spec": {"objective": "Analyze", "hybridRetrieval": p}},
+        event={"issue": {"title": "session"}}, workflow={"id": "workflow", "repositoryRevision": snapshot.repository_revision,
+        "knowledgeGraphVersion": snapshot.snapshot_version}, execution={"id": "task"}, terms=("session",))
+    return retriever, args, record
+
+
+def test_admitted_query_waits_within_original_deadline(setup):
+    retriever, args, _ = retrieval_case(setup)
+    current, waits = [0.0001], []
+    def sleep(delay):
+        waits.append(delay)
+        current[0] += delay
+    retriever.index.clock = lambda: current[0]
+    retriever.index.sleep = sleep
+    retriever.coordinator.admit(now=0, deadline=10, estimated_input_tokens=1, output_token_allowance=0)
+    assert retriever.retrieve(**args)["status"] == "SUCCEEDED"
+    assert waits and sum(waits) == pytest.approx(.0005)
+
+
+@pytest.mark.parametrize("reported", [-1, True, "10", 1.5])
+def test_invalid_usage_reconciles_real_execution_ledger(setup, reported):
+    from aep.embedding_provider import EmbeddingResponse
+    from test_execution_budgets import budget_runtime, prepare, WORKFLOW_ID
+    store, workflow, execution, resources = budget_runtime(task_budget={"maxInputTokens": 100000})
+    budget = prepare(store, resources, workflow, execution)
+    class InvalidUsage:
+        def embed(self, **kwargs):
+            return EmbeddingResponse(((0, (1., 0., 0.)),), reported)
+    retriever, args, _ = retrieval_case(setup, provider=InvalidUsage(), budget=budget)
+    with pytest.raises(EmbeddingError, match="INVALID_RESPONSE"):
+        retriever.retrieve(**args)
+    evidence = next(r for r in retriever.index.inspect() if r["kind"] == "SemanticQuery")
+    ledger = store.get(WORKFLOW_ID)["budgetConsumption"]["workflow"]
+    assert ledger["modelInvocations"] == 1
+    assert ledger["inputTokens"] == evidence["reservedInputTokens"]
+    assert ledger["reservedModelInvocations"] == ledger["reservedInputTokens"] == 0
+
+
+@pytest.mark.parametrize("per_path", [1, 2])
+def test_chunk_expansion_preserves_later_lexical_files(setup, per_path):
+    from aep.repository_knowledge import CandidateFileQuery
+    retriever, args, record = retrieval_case(setup)
+    p = args["task"]["spec"]["hybridRetrieval"]
+    p.update(lexicalLimit=2, maxPerPath=per_path)
+    with retriever.index._db() as db:
+        rows = db.execute("SELECT body,embedding_id FROM membership WHERE generation=?", (record["generationId"],)).fetchall()
+        body, embedding_id = next(r for r in rows if json.loads(r[0])["path"] == "docs/design.md")
+        extra = json.loads(body)
+        extra.update(startLine=20, endLine=21)
+        db.execute("INSERT INTO membership VALUES(?,?,?,?)", (record["generationId"], "extra-chunk", embedding_id, json.dumps(extra)))
+    provider = args["knowledge"]
+    class Lexical:
+        def search_candidate_files(self, query):
+                return provider.search_candidate_files(CandidateFileQuery(terms=("design", "session"), limit=2))
+    hits = retriever._lexical(Lexical(), {"policy": p, "revision": record["revision"], "snapshot": record["snapshot"]},
+                              ("src/session.py",), {"id": record["generationId"]})
+    assert {h["path"] for h in hits} == {"docs/design.md", "src/session.py"}
+    assert {h["path"] for h in fuse(hits, [], p)[0]} == {"docs/design.md", "src/session.py"}

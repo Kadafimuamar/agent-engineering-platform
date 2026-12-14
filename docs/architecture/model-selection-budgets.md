@@ -22,6 +22,9 @@ embedding usage even without configured ceilings and avoids pinning embedding
 pricing as the later cognitive invocation's `executionBudget` configuration.
 The query record retains its resolved budget scopes and Model configuration;
 see [hybrid context retrieval](hybrid-context-retrieval.md).
+An explicit `configured_output_token_limit=0` admits input-only work, reserving
+and pricing zero output tokens even if an output ceiling is already fully used
+or reserved. `None` continues to request the cognitive output allowance.
 
 ## Allowances And Failure Reasons
 
