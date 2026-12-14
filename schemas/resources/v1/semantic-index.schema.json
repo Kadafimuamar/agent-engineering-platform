@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aep.dev/schemas/resources/v1/semantic-index.schema.json",
+  "title": "Semantic index configuration",
+  "type": "object", "additionalProperties": false,
+  "required": ["modelRef", "dimensions", "metric", "normalization", "maxFileBytes", "maxChunkBytes", "batchSize", "excludePaths", "budgets", "egress", "policyRefs"],
+  "properties": {
+    "modelRef": {"$ref": "#/$defs/modelRef"},
+    "dimensions": {"type": "integer", "minimum": 1, "maximum": 65536},
+    "metric": {"enum": ["cosine", "dot"]},
+    "normalization": {"enum": ["l2", "none"]},
+    "maxFileBytes": {"type": "integer", "minimum": 1, "maximum": 16777216},
+    "maxChunkBytes": {"type": "integer", "minimum": 1, "maximum": 1048576},
+    "batchSize": {"type": "integer", "minimum": 1, "maximum": 256},
+    "excludePaths": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "policyRefs": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["kind", "name", "version"], "properties": {"kind": {"const": "Policy"},
+        "name": {"type": "string", "minLength": 1}, "version": {"$ref": "#/$defs/version"}}}, "uniqueItems": true},
+    "budgets": {"type": "object", "additionalProperties": false,
+      "required": ["maxFiles", "maxChunks", "maxInvocations", "maxInputTokens", "maxDurationMs"],
+      "properties": {
+        "maxFiles": {"type": "integer", "minimum": 1},
+        "maxChunks": {"type": "integer", "minimum": 1},
+        "maxInvocations": {"type": "integer", "minimum": 1},
+        "maxInputTokens": {"type": "integer", "minimum": 1},
+        "maxDurationMs": {"type": "integer", "minimum": 1},
+        "maxCostUsd": {"type": "number", "exclusiveMinimum": 0}}},
+    "egress": {"type": "object", "additionalProperties": false,
+      "required": ["repository", "contentClasses", "modelRef", "provider"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "contentClasses": {"type": "array", "items": {"enum": ["source", "documentation", "configuration"]}, "uniqueItems": true},
+        "modelRef": {"$ref": "#/$defs/modelRef"},
+        "provider": {"type": "string", "minLength": 1}}}
+  },
+  "$defs": {
+    "version": {"type": "string", "pattern": "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"},
+    "modelRef": {"type": "object", "additionalProperties": false, "required": ["kind", "name", "version"],
+      "properties": {"kind": {"const": "Model"}, "name": {"type": "string", "minLength": 1}, "version": {"$ref": "#/$defs/version"}}}
+  }
+}

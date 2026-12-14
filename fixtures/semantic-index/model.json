@@ -1,0 +1,8 @@
+{
+  "apiVersion": "aep.dev/v1alpha1", "kind": "Model",
+  "metadata": {"name": "repository-embedding", "version": "1.0.0"},
+  "spec": {"provider": "openai", "model": "text-embedding-3-small", "timeoutMs": 30000,
+    "retryPolicy": {"maxAttempts": 1, "backoffMs": 1},
+    "rateLimitPolicy": {"requestsPerMinute": 100000, "tokensPerMinute": 100000000},
+    "pricing": {"inputPerMillionTokens": 0.02, "outputPerMillionTokens": 0, "currency": "USD"}}
+}

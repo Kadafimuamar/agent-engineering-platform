@@ -1,0 +1,17 @@
+{
+  "apiVersion": "aep.dev/v1alpha1", "kind": "KnowledgeBase",
+  "metadata": {"name": "semantic-repository", "version": "1.0.0"},
+  "spec": {
+    "sources": [{"type": "repository", "path": "src/"}, {"type": "docs", "path": "docs/"}],
+    "indexing": {"strategy": "hybrid", "semantic": {
+      "modelRef": {"kind": "Model", "name": "repository-embedding", "version": "1.0.0"},
+      "dimensions": 3, "metric": "cosine", "normalization": "l2",
+      "maxFileBytes": 1048576, "maxChunkBytes": 8192, "batchSize": 16,
+      "excludePaths": ["**/private/**"], "policyRefs": [],
+      "budgets": {"maxFiles": 2000, "maxChunks": 10000, "maxInvocations": 1000,
+        "maxInputTokens": 10000000, "maxDurationMs": 600000},
+      "egress": {"repository": "github:acme/widgets", "contentClasses": ["source", "documentation", "configuration"],
+        "modelRef": {"kind": "Model", "name": "repository-embedding", "version": "1.0.0"}, "provider": "openai"}
+    }}, "refreshPolicy": "manual", "visibility": "workspace"
+  }
+}

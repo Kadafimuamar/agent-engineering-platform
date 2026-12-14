@@ -1,0 +1,46 @@
+{
+  "admissionDelayMs": 0,
+  "apiVersion": "aep.dev/v1alpha1",
+  "buildId": "semantic-build-06ddbb042085dd3e17042eca",
+  "completedAt": "2026-12-13T20:43:12.123700Z",
+  "createdAt": "2026-12-13T20:43:12.098691Z",
+  "durationMs": 0,
+  "embeddingDigest": "sha256:b11aceeab3b1b8eb2716a32e01eda855eb92aca734bf3c1fbb4d8ef43d605ff7",
+  "id": "embedding-52f3046eafa441589bc147bd",
+  "inputDigests": [
+    "sha256:9ff6f17684fbf7d5411450c6fc46e97b0c81d8637c652d80994d1ae1778b6c83",
+    "sha256:3cb71293e9247b6146b02c30b214678cb30ad5d192b51cab597b643bb607c1f5"
+  ],
+  "kind": "EmbeddingInvocation",
+  "modelConfiguration": {
+    "model": "text-embedding-3-small",
+    "pricing": {
+      "currency": "USD",
+      "inputPerMillionTokens": 0.02,
+      "outputPerMillionTokens": 0
+    },
+    "provider": "openai",
+    "rateLimitPolicy": {
+      "requestsPerMinute": 100000,
+      "tokensPerMinute": 100000000
+    },
+    "retryPolicy": {
+      "backoffMs": 1,
+      "maxAttempts": 1
+    },
+    "timeoutMs": 30000
+  },
+  "modelRef": {
+    "kind": "Model",
+    "name": "repository-embedding",
+    "version": "1.0.0"
+  },
+  "outcome": "SUCCEEDED",
+  "providerDispatched": true,
+  "reportedInputTokens": 1,
+  "repository": "github:acme/widgets",
+  "reservedInputTokens": 79,
+  "revision": "9404cac3dfb9cdd2500ab04ba5c43a2dc858b83d",
+  "snapshot": "sha256:526500b685643dec5ac377ed4e379218aafa37b5f4303e09aef8b9d713059fb7",
+  "status": "SUCCEEDED"
+}
