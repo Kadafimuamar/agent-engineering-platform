@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aep.dev/schemas/runtime/v1/embeddinginvocation.schema.json",
+  "title": "EmbeddingInvocation Runtime Object",
+  "type": "object", "additionalProperties": false,
+  "required": ["apiVersion", "kind", "id", "buildId", "repository", "revision", "snapshot", "modelRef", "modelConfiguration", "embeddingDigest", "createdAt", "inputDigests", "reservedInputTokens", "status", "outcome", "providerDispatched"],
+  "properties": {
+    "apiVersion": {"const": "aep.dev/v1alpha1"}, "kind": {"const": "EmbeddingInvocation"},
+    "id": {"type": "string", "pattern": "^embedding-[0-9a-f]{24}$"},
+    "buildId": {"type": "string"}, "repository": {"type": "string"}, "revision": {"type": "string"}, "snapshot": {"type": "string"},
+    "modelRef": {"type": "object"}, "modelConfiguration": {"type": "object"},
+    "embeddingDigest": {"type": "string"}, "createdAt": {"type": "string"}, "completedAt": {"type": "string"},
+    "inputDigests": {"type": "array", "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+    "reservedInputTokens": {"type": "integer", "minimum": 0},
+    "reportedInputTokens": {"type": ["integer", "null"], "minimum": 0},
+    "status": {"enum": ["RUNNING", "SUCCEEDED", "FAILED"]}, "outcome": {"type": "string"},
+    "providerDispatched": {"type": "boolean"}, "admissionDelayMs": {"type": "integer", "minimum": 0},
+    "durationMs": {"type": "integer", "minimum": 0}
+  },
+  "allOf": [{"if": {"properties": {"status": {"enum": ["SUCCEEDED", "FAILED"]}}},
+    "then": {"required": ["completedAt"]}}]
+}

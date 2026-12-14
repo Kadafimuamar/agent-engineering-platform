@@ -13,7 +13,10 @@ from math import isfinite
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import subprocess
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from aep.semantic_index import SemanticIndex, SemanticQuery
 
 from aep.python_definitions import (
     ANALYZER, MAX_SOURCE_BYTES, Definition, Diagnostic, DefinitionQuery, digest, extract,
@@ -843,6 +846,11 @@ class DefinitionQueryResult:
 class RepositoryKnowledgeProvider(ABC):
     """Stable query boundary used by the Context Builder."""
 
+    def query_semantic(self, query: SemanticQuery) -> dict:
+        """Bounded advisory retrieval; older providers explicitly lack support."""
+        from aep.embedding_provider import EmbeddingError
+        raise EmbeddingError("SEMANTIC_UNSUPPORTED")
+
     def query_relationships(self, query: RelationshipQuery) -> RelationshipResult:
         """Old providers explicitly lack this capability; never invent empty graphs."""
         return RelationshipResult(query.repository_revision, query.snapshot_version,
@@ -881,13 +889,22 @@ class RepositoryKnowledgeProvider(ABC):
 class InMemoryRepositoryKnowledgeProvider(RepositoryKnowledgeProvider):
     """MVP provider over a flat, immutable repository knowledge snapshot."""
 
-    def __init__(self, snapshot: RepositoryKnowledgeSnapshot) -> None:
+    def __init__(self, snapshot: RepositoryKnowledgeSnapshot, *, semantic_index: SemanticIndex | None = None) -> None:
         if not isinstance(snapshot, RepositoryKnowledgeSnapshot):
             raise ValueError("snapshot must be a RepositoryKnowledgeSnapshot")
         self._snapshot = snapshot
+        self._semantic_index = semantic_index
         self._records = self._snapshot_records(snapshot)
         self._relationships = (RelationshipIndex(snapshot.relationships, snapshot.repository_revision,
             snapshot.snapshot_version, snapshot.definitions) if snapshot.relationships is not None else None)
+
+    def query_semantic(self, query: SemanticQuery) -> dict:
+        from aep.embedding_provider import EmbeddingError
+        if query.revision != self._snapshot.repository_revision or query.snapshot != self._snapshot.snapshot_version:
+            raise EmbeddingError("INDEX_MISMATCH")
+        if self._semantic_index is None:
+            return super().query_semantic(query)
+        return self._semantic_index.query(query)
 
     def query_relationships(self, query: RelationshipQuery) -> RelationshipResult:
         if (query.repository_revision != self._snapshot.repository_revision or

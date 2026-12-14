@@ -6,7 +6,8 @@ inferred edges explicitly. AEP-087 implements opt-in bounded Python relationship
 this does not imply a complete dependency/call graph. Retrieval scores and
 graph neighbors neither prove outcomes nor grant edit authority. The repository
 graph can contain cycles; it is distinct from the Workflow Task DAG. Semantic
-indexing/hybrid retrieval remain optional AEP-069/AEP-070 work.
+indexing is implemented as opt-in AEP-069 functionality; hybrid Context Builder
+retrieval remains optional AEP-070 work.
 
 The [AEP-087 implementation contract](../tasks/AEP-087-add-bounded-repository-relationship-context.md)
 specifies the first relationship vocabulary, conservative Python binding
@@ -23,7 +24,10 @@ requiring the broader graph architecture below. See the
 
 Current implementation: the scanner publishes file inventory and automatic Python
 definition metadata, with bounded definition retrieval through Context Builder
-and an opt-in static relationship analyzer/adjacency provider.
+and an opt-in static relationship analyzer/adjacency provider. AEP-069 adds a
+local SQLite semantic index, explicit build/retry/inspection, and bounded vector
+queries through the same knowledge boundary. See
+[semantic index operations](../operations/semantic-repository-index.md).
 See [Python definition indexing](python-definition-index.md) for the implemented
 contract. The broader language analyzers, historical entities and exhaustive
 graph capabilities described below remain future design capabilities.
@@ -635,6 +639,24 @@ revision and atomically publishes a complete index generation; a query rejects
 an unavailable or incomplete generation instead of observing partial results.
 Each query must name the completed generation and immutable configuration digest
 it was built against; selecting the latest generation implicitly is forbidden.
+
+For AEP-069, the versioned KnowledgeBase owns opt-in `spec.indexing.semantic`
+configuration: the embedding Model reference, index parameters, build budgets,
+and repository-content egress permission, implemented by the KnowledgeBase schema.
+Tasks retain ownership of query bounds and hybrid retrieval under AEP-070.
+Egress requires an explicit KnowledgeBase permission matching repository, content
+classes, Model version, and provider. Applicable versioned Policies may restrict
+that grant; denial, unresolved approval, or evaluation failure wins. Policy allows
+cannot broaden the grant, and missing permission fails closed.
+
+An indexing embedding failure or process crash terminates the build without
+automatic provider retry, later batches, or partial publication. Recovery records
+interrupted attempts as failed. An explicit retry creates a successor with fresh
+budgets under the same single-flight key and supersedes the failed attempt as the
+active outcome, preserving its immutable evidence. Previously validated cached
+embeddings may be reused; a request with a lost response may be repeated by the
+successor. Previously completed generations stay valid for pinned executions
+unless explicitly invalidated or removed; replacement is never implicit.
 
 Embedding calls remain outside Agent and `ModelInvocation` execution. A durable
 `SemanticIndexBuild` owns revision indexing and its `EmbeddingInvocation`

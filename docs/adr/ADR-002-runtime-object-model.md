@@ -366,9 +366,26 @@ Repository semantic operations have independent runtime owners. A
 record is produced. A `SemanticQuery` records the execution-scoped candidate
 query and owns the embedding attempt for its canonical issue/Task projection.
 Both objects bind to an exact versioned Model Resource, shared model admission,
-execution budgets, and the immutable revision/configuration identities needed
-for replay. They persist safe timing, usage, and classified failure evidence;
+and immutable revision/configuration identities needed for replay. AEP-069
+standalone builds use immutable KnowledgeBase-owned build budgets; AEP-070
+queries use the requesting execution's budgets. They persist safe timing, usage,
+and classified failure evidence;
 they never persist credentials, unrestricted source bodies, or query text.
+
+Under AEP-069, an indexing embedding failure or process crash terminates its
+`SemanticIndexBuild`; it does not automatically retry or publish partial
+membership. An explicit retry creates a successor build attempt with fresh
+budgets and supersedes the failed attempt as the active outcome under the same
+single-flight key. Supersession preserves immutable failure and invocation
+evidence. Interrupted work is classified as failed during recovery before a
+successor can dispatch. A completed generation stays valid for pinned executions
+unless explicitly invalidated or removed.
+
+AEP-069 persists build and embedding records alongside generations in its local
+SQLite backend, with schemas and `aep semantic` inspection independent of Agent
+runtime checkpoints. `SemanticRetrieval` records bounded vector-query provenance
+and selection without vector/source bodies; it does not own query-text embedding.
+See [semantic index operations](../operations/semantic-repository-index.md).
 
 ---
 

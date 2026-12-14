@@ -31,6 +31,13 @@ Python imports/references and advisory test/document neighbors. See
 for configuration, conservative resolution, omissions, fallback and replay.
 The production Resource bundle retains its existing retrieval behavior.
 
+Opt-in KnowledgeBases can build a persistent revision-bound semantic repository
+index with `aep semantic --index-file <sqlite-file> build`. The knowledge API
+returns bounded advisory candidates; Agents do not query it directly. See
+[semantic index operations](docs/operations/semantic-repository-index.md) for
+versioned configuration, disclosure permission, inspection, and explicit retry.
+Query-text embeddings and hybrid Context Builder selection remain AEP-070 work.
+
 * Declarative Resources define desired AI behavior.
 * Runtime objects capture observed execution state.
 * Workflows orchestrate; Agents reason.

@@ -1,0 +1,7 @@
+{
+  "issue": "Login disappears after reconnecting",
+  "queryVector": [1.0, 0.0, 0.0],
+  "expectedPath": "src/session.py",
+  "topK": 1,
+  "description": "Controlled vectors for a deterministic ranking regression; not a live semantic-quality benchmark."
+}

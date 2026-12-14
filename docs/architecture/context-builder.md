@@ -844,6 +844,13 @@ postcondition and insertion reconciliation proofs.
 
 # Hybrid Candidate Context
 
+AEP-069 implements the local semantic index and bounded vector-query primitive
+behind the repository knowledge API; see
+[semantic index operations](../operations/semantic-repository-index.md).
+The hybrid Context Builder integration described below remains AEP-070 work.
+Index builds are explicit operator actions. Queries do not trigger disclosure or
+embedding calls, and Agents receive no direct semantic-query capability.
+
 For early issue analysis, Context Builder may materialize candidate repository
 context from a deterministic hybrid query supplied by the repository knowledge
 layer. The query can combine lexical and semantic result sets only when both are

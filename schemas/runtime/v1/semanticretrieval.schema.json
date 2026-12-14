@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aep.dev/schemas/runtime/v1/semanticretrieval.schema.json",
+  "title": "SemanticRetrieval Runtime Object",
+  "type": "object", "additionalProperties": false,
+  "required": ["apiVersion", "kind", "id", "createdAt", "repository", "revision", "snapshot", "generationId", "configurationDigest", "embeddingDigest", "queryVectorDigest", "topK", "scoreThreshold", "maxBytes", "status", "outcome"],
+  "properties": {
+    "apiVersion": {"const": "aep.dev/v1alpha1"}, "kind": {"const": "SemanticRetrieval"},
+    "id": {"type": "string", "pattern": "^semantic-retrieval-[0-9a-f]{24}$"},
+    "createdAt": {"type": "string"}, "repository": {"type": "string"},
+    "revision": {"type": "string"}, "snapshot": {"type": "string"}, "generationId": {"type": "string"},
+    "configurationDigest": {"type": "string"}, "embeddingDigest": {"type": "string"},
+    "queryVectorDigest": {"type": "string"}, "topK": {"type": "integer", "minimum": 1, "maximum": 1000},
+    "scoreThreshold": {"type": "number"}, "maxBytes": {"type": "integer", "minimum": 2, "maximum": 16777216},
+    "status": {"enum": ["SUCCEEDED", "FAILED"]}, "outcome": {"type": "string"},
+    "modelRef": {"type": "object"}, "metric": {"enum": ["cosine", "dot"]},
+    "normalization": {"enum": ["l2", "none"]}, "truncated": {"type": "boolean"},
+    "candidates": {"type": "array", "maxItems": 1000, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "startLine", "endLine", "contentDigest", "fileDigest", "byteCount", "chunkId", "score", "selectionReason", "generationId", "revision", "snapshot", "embeddingDigest", "configurationDigest"],
+      "properties": {
+        "path": {"type": "string"}, "startLine": {"type": "integer", "minimum": 1},
+        "endLine": {"type": "integer", "minimum": 1}, "contentDigest": {"type": "string"},
+        "fileDigest": {"type": "string"}, "byteCount": {"type": "integer", "minimum": 1},
+        "chunkId": {"type": "string"}, "score": {"type": "number"},
+        "selectionReason": {"const": "SEMANTIC_SIMILARITY"}, "generationId": {"type": "string"},
+        "revision": {"type": "string"}, "snapshot": {"type": "string"},
+        "embeddingDigest": {"type": "string"}, "configurationDigest": {"type": "string"}
+      }
+    }}
+  },
+  "allOf": [{"if": {"properties": {"status": {"const": "SUCCEEDED"}}},
+    "then": {"required": ["candidates", "metric", "normalization", "modelRef", "truncated"]}}]
+}

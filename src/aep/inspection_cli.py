@@ -734,6 +734,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", choices=("human", "json"), default="human")
     parser.add_argument("--unsafe-debug", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
+    semantic = sub.add_parser("semantic", help="inspect local semantic index evidence")
+    semantic.add_argument("--index-file", required=True, type=Path)
+    semantic.add_argument("action", choices=("show", "list", "build"))
+    semantic.add_argument("id", nargs="?")
+    semantic.add_argument("--root", type=Path)
+    semantic.add_argument("--revision")
+    semantic.add_argument("--knowledge", help="exact KnowledgeBase name:version")
+    semantic.add_argument("--retry-of", help="failed SemanticIndexBuild id to supersede")
     explain = sub.add_parser("explain"); explain.add_argument("id")
     replay = sub.add_parser("replay", help="create a replay derived from a prior execution")
     replay.add_argument("id"); replay.add_argument("--mode", choices=("exact",), default="exact")
@@ -771,6 +779,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     try:
         args = parser.parse_args(arguments)
+        if args.command == "semantic":
+            from aep.semantic_index import LocalSemanticIndex
+            from aep.embedding_provider import EmbeddingError
+            if args.command == "semantic" and args.action == "build":
+                from aep.semantic_index import build_from_repository
+                if not args.root or not args.revision or not args.knowledge:
+                    raise InspectionError("INVALID_ARGUMENT", "semantic build requires --root, --revision, and --knowledge")
+                try:
+                    result = build_from_repository(index_file=args.index_file, root=args.root,
+                        revision=args.revision, knowledge=args.knowledge,
+                        api_key=os.environ.get("OPENAI_API_KEY", ""), retry_of=args.retry_of)
+                except EmbeddingError as error:
+                    raise InspectionError(error.code, "semantic build could not start") from None
+                print(json.dumps(result, indent=2, sort_keys=True))
+                return 0 if result["status"] == "SUCCEEDED" else 1
+            if not args.index_file.is_file():
+                raise InspectionError("SEMANTIC_INDEX_NOT_FOUND", "semantic index was not found")
+            if args.action == "show" and not args.id:
+                raise InspectionError("INVALID_ARGUMENT", "semantic show requires an evidence id")
+            try:
+                result = LocalSemanticIndex(args.index_file).inspect(args.id if args.action == "show" else None)
+            except EmbeddingError as error:
+                raise InspectionError(error.code, "semantic evidence is unavailable") from None
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0
         if args.command == "replay":
             if args.plan_only:
                 replayed = ExecutionReplayService(

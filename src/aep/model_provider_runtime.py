@@ -56,7 +56,10 @@ class ProviderHttpTransport(Protocol):
 class UrllibProviderTransport:
     """Deadline-bound HTTPS transport that never follows redirects."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_response_bytes: int = _MAX_RESPONSE_BYTES) -> None:
+        if type(max_response_bytes) is not int or max_response_bytes < 1:
+            raise ValueError("provider response limit must be a positive integer")
+        self._max_response_bytes = max_response_bytes
         self._opener = build_opener(_NoRedirectHandler())
 
     def request(
@@ -123,7 +126,7 @@ class UrllibProviderTransport:
                 request, timeout=max(0.001, timeout_ms / 1000)
             ) as response:
                 active_response.append(response)
-                payload = _read_bounded(response, cancelled)
+                payload = _read_bounded(response, cancelled, max_bytes=self._max_response_bytes)
                 return ProviderHttpResponse(
                     status=int(response.status),
                     headers=dict(response.headers.items()),
@@ -132,7 +135,7 @@ class UrllibProviderTransport:
         except HTTPError as error:
             with error:
                 active_response.append(error)
-                payload = _read_bounded(error, cancelled)
+                payload = _read_bounded(error, cancelled, max_bytes=self._max_response_bytes)
                 return ProviderHttpResponse(
                     status=int(error.code),
                     headers=dict(error.headers.items()) if error.headers else {},
@@ -149,21 +152,21 @@ class _NoRedirectHandler(HTTPRedirectHandler):
         return None
 
 
-def _read_bounded(response: Any, cancelled: Event) -> bytes:
+def _read_bounded(response: Any, cancelled: Event, *, max_bytes: int = _MAX_RESPONSE_BYTES) -> bytes:
     chunks: list[bytes] = []
     size = 0
     read = getattr(response, "read1", None) or response.read
     while True:
         if cancelled.is_set():
             raise TimeoutError("provider request timed out")
-        chunk = read(min(_READ_CHUNK_BYTES, _MAX_RESPONSE_BYTES + 1 - size))
+        chunk = read(min(_READ_CHUNK_BYTES, max_bytes + 1 - size))
         if cancelled.is_set():
             raise TimeoutError("provider request timed out")
         if not chunk:
             return b"".join(chunks)
         chunks.append(chunk)
         size += len(chunk)
-        if size > _MAX_RESPONSE_BYTES:
+        if size > max_bytes:
             raise ValueError("provider response exceeded size limit")
 
 

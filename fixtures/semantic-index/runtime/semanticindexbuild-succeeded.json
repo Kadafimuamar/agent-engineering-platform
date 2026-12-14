@@ -1,0 +1,94 @@
+{
+  "apiVersion": "aep.dev/v1alpha1",
+  "attempt": 1,
+  "authorization": {
+    "contentClasses": [
+      "source",
+      "documentation",
+      "configuration"
+    ],
+    "modelRef": {
+      "kind": "Model",
+      "name": "repository-embedding",
+      "version": "1.0.0"
+    },
+    "outcome": "ALLOW",
+    "policyRefs": [],
+    "provider": "openai",
+    "repository": "github:acme/widgets"
+  },
+  "budgets": {
+    "maxChunks": 10000,
+    "maxDurationMs": 600000,
+    "maxFiles": 2000,
+    "maxInputTokens": 10000000,
+    "maxInvocations": 1000
+  },
+  "buildKey": "sha256:37adab79e3948be1bb1b9dea8113968f0a1a88330d4d666a0d9640a59f81fd02",
+  "completedAt": "2026-12-13T20:43:12.136214Z",
+  "configurationDigest": "sha256:e9be62bc983b8cde5e10b0fa5d39f6eded7b84b880ad36a69ee5e60a56f14f81",
+  "consumption": {
+    "chunks": 2,
+    "costUsd": 1.5800000000000001e-06,
+    "durationMs": 234,
+    "files": 2,
+    "inputTokens": 79,
+    "invocations": 1
+  },
+  "createdAt": "2026-12-13T20:43:11.888007Z",
+  "dimensions": 3,
+  "embeddingDigest": "sha256:b11aceeab3b1b8eb2716a32e01eda855eb92aca734bf3c1fbb4d8ef43d605ff7",
+  "exclusions": [
+    {
+      "path": ".ai/knowledge/semantic.yaml",
+      "reason": "IGNORED"
+    },
+    {
+      "path": ".ai/workspace.yaml",
+      "reason": "IGNORED"
+    },
+    {
+      "path": ".ai/models/embedding.yaml",
+      "reason": "IGNORED"
+    }
+  ],
+  "generationId": "semantic-generation-6c6720e9501245361ccde588",
+  "id": "semantic-build-06ddbb042085dd3e17042eca",
+  "kind": "SemanticIndexBuild",
+  "knowledgeRef": {
+    "kind": "KnowledgeBase",
+    "name": "semantic-repository",
+    "version": "1.0.0"
+  },
+  "metric": "cosine",
+  "modelConfiguration": {
+    "model": "text-embedding-3-small",
+    "pricing": {
+      "currency": "USD",
+      "inputPerMillionTokens": 0.02,
+      "outputPerMillionTokens": 0
+    },
+    "provider": "openai",
+    "rateLimitPolicy": {
+      "requestsPerMinute": 100000,
+      "tokensPerMinute": 100000000
+    },
+    "retryPolicy": {
+      "backoffMs": 1,
+      "maxAttempts": 1
+    },
+    "timeoutMs": 30000
+  },
+  "modelRef": {
+    "kind": "Model",
+    "name": "repository-embedding",
+    "version": "1.0.0"
+  },
+  "normalization": "l2",
+  "outcome": "SUCCEEDED",
+  "predecessorId": null,
+  "repository": "github:acme/widgets",
+  "revision": "9404cac3dfb9cdd2500ab04ba5c43a2dc858b83d",
+  "snapshot": "sha256:526500b685643dec5ac377ed4e379218aafa37b5f4303e09aef8b9d713059fb7",
+  "status": "SUCCEEDED"
+}
