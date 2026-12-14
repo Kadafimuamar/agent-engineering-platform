@@ -267,7 +267,7 @@ not enable this opt-in feature.
 
 ## Validation
 
-Validated with the repository venv on Windows using CPython 3.12.1:
+Initial implementation validated with the repository venv on Windows using CPython 3.12.1:
 
 * `python -m pytest tests/test_semantic_index.py -q`: 41 passed.
 * `python -m pytest tests/test_semantic_index.py tests/test_resource_loader.py tests/test_repository_knowledge.py tests/test_inspection_cli.py -q`: 129 passed.
@@ -279,3 +279,22 @@ Validated with the repository venv on Windows using CPython 3.12.1:
 
 Provider HTTP behavior uses injected transports; no live embedding request was
 sent. No validation-image, wheelhouse, or production Resource inputs changed.
+
+## PR-151 Review Follow-up
+
+* The embedding adapter sizes its bounded HTTP response allowance from actual
+  batch cardinality and dimensions. A streamed 256-by-1536 response above 5 MiB
+  succeeds, while oversized responses still fail and the Agent/Responses default
+  remains 2 MiB.
+* Source paths use the existing lexical knowledge normalizer, including `./src/`,
+  repeated separators, and Windows separators. Explicit root scopes remain
+  supported and unsafe/blank scopes fail closed. Compiler version
+  `semantic-chunks/2` prevents reuse of generations built with the old scope rule.
+* Chunking computes each whole-file digest once. Regression tests account for
+  all bytes passed to hashing to prove linear work for many small chunks, without
+  relying on wall-clock timing.
+
+Follow-up validation on CPython 3.12.1: semantic-index suite 58 passed; existing
+OpenAI/OpenRouter provider, ModelInvocation, repository knowledge, and Resource
+loader suites 217 passed. `git diff --check` passed. No live provider request was
+sent, and production KnowledgeBase Resources remain unchanged.

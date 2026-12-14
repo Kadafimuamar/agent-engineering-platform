@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
+import io
 from pathlib import Path
 import subprocess
 from threading import Event
@@ -11,7 +12,7 @@ from jsonschema import Draft202012Validator
 
 from aep.embedding_provider import EmbeddingError, EmbeddingResponse, OpenAIEmbeddingProvider
 from aep.inspection_cli import main
-from aep.model_provider_runtime import ProviderHttpResponse
+from aep.model_provider_runtime import ProviderHttpResponse, UrllibProviderTransport
 from aep.model_rate_limits import ProcessLocalModelAdmissionCoordinator
 from aep.repository_knowledge import MvpRepositoryScanner, InMemoryRepositoryKnowledgeProvider
 from aep.resource_loader import ResourceLoader, ResourceRef
@@ -591,3 +592,105 @@ def test_semantic_references_follow_repository_version_syntax():
     for version in ("latest", "01.0.0", "vlatest"):
         config["modelRef"]["version"] = version
         assert not validator.is_valid(config)
+
+
+def _streamed_provider_response(monkeypatch, payload):
+    import aep.model_provider_runtime as runtime
+    responses = []
+    class Response(io.BytesIO):
+        status = 200
+        headers = {}
+        bytes_read = 0
+        def read(self, size=-1):
+            part = super().read(size)
+            self.bytes_read += len(part)
+            return part
+        read1 = read
+    class Opener:
+        def open(self, *args, **kwargs):
+            response = Response(payload)
+            responses.append(response)
+            return response
+    monkeypatch.setattr(runtime, "build_opener", lambda *args: Opener())
+    return responses
+
+
+def test_embedding_transport_accepts_large_configured_batch_without_raising_shared_default(monkeypatch):
+    count, dimensions = 256, 1536
+    payload = json.dumps({"data": [{"index": i, "embedding": [0.12345678901234567] * dimensions}
+                                   for i in range(count)], "usage": {"prompt_tokens": count}}).encode()
+    assert len(payload) > 5 * 1024 * 1024
+    responses = _streamed_provider_response(monkeypatch, payload)
+    model = json.loads((FIXTURES / "model.json").read_text())
+    result = OpenAIEmbeddingProvider("private").embed(model=model, inputs=("bounded",) * count,
+        dimensions=dimensions, timeout_ms=5000)
+    assert len(result.vectors) == count
+    assert all(index == i and len(vector) == dimensions for i, (index, vector) in enumerate(result.vectors))
+    assert responses[0].bytes_read == len(payload)
+    assert responses[0].closed
+    with pytest.raises(ConnectionError, match="provider transport failed"):
+        UrllibProviderTransport().request(url="https://api.openai.com/v1/responses", headers={},
+                                         body=b"{}", timeout_ms=5000)
+    assert responses[1].bytes_read == 2 * 1024 * 1024 + 1
+    assert responses[1].closed
+
+
+def test_embedding_transport_still_bounds_unexpected_response_bytes(monkeypatch):
+    responses = _streamed_provider_response(monkeypatch, b" " * (4 * 1024 * 1024))
+    model = json.loads((FIXTURES / "model.json").read_text())
+    with pytest.raises(EmbeddingError, match="PROVIDER_FAILURE"):
+        OpenAIEmbeddingProvider("private").embed(model=model, inputs=("bounded",), dimensions=3, timeout_ms=5000)
+    assert responses[0].bytes_read < 128 * 1024
+    assert responses[0].closed
+
+
+@pytest.mark.parametrize("prefix", ["src/", "./src/", "././src//", " ./src/ ", ".\\src\\"])
+def test_source_prefixes_normalize_like_existing_knowledge_queries(setup, prefix):
+    root, _, snapshot, index = setup
+    collection = resources(root)
+    knowledge = collection.get(KNOWLEDGE)
+    knowledge.data["spec"]["sources"] = [{"type": "repository", "path": prefix}]
+    write(root, ".ai/knowledge/semantic.yaml", json.dumps(knowledge.data))
+    collection = ResourceLoader(root).load()
+    provider = Provider()
+    result = build((root, collection, snapshot, index), provider)
+    assert result["status"] == "SUCCEEDED", result
+    assert [c["path"] for c in index.query(query(result))["candidates"]] == ["src/session.py"]
+    assert provider.calls
+
+
+@pytest.mark.parametrize("prefix", [".", "./", "././"])
+def test_explicit_repository_root_source_scopes_are_preserved(setup, prefix):
+    root, collection, snapshot, index = setup
+    collection.get(KNOWLEDGE).data["spec"]["sources"] = [{"type": "repository", "path": prefix}]
+    result = build((root, collection, snapshot, index))
+    assert result["status"] == "SUCCEEDED", result
+    assert {"src/session.py", "docs/design.md"} <= {c["path"] for c in index.query(query(result))["candidates"]}
+
+
+@pytest.mark.parametrize("prefix", ["../src", "src/../docs", "/src", "C:\\src", "   "])
+def test_source_path_normalization_keeps_unsafe_scopes_closed(setup, prefix):
+    root, collection, snapshot, index = setup
+    collection.get(KNOWLEDGE).data["spec"]["sources"] = [{"type": "repository", "path": prefix}]
+    provider = Provider()
+    with pytest.raises(EmbeddingError, match="INVALID_CONFIGURATION"):
+        build((root, collection, snapshot, index), provider)
+    assert not provider.calls
+
+
+@pytest.mark.parametrize("path", ["large.txt", "large.py"])
+def test_chunk_hashing_reads_whole_file_once_and_total_bytes_linearly(monkeypatch, path):
+    import aep.semantic_sources as sources
+    raw = (b"# " + b"x" * 61 + b"\n") * 1024
+    original = sources.content_digest
+    hashed_sizes = []
+    def tracked_digest(value):
+        hashed_sizes.append(len(value))
+        return original(value)
+    monkeypatch.setattr(sources, "content_digest", tracked_digest)
+    chunks = sources._chunks(path, raw, raw.decode(), 128)
+    assert len(chunks) > 100
+    assert hashed_sizes.count(len(raw)) == 1
+    assert sum(hashed_sizes) == 2 * len(raw)
+    expected_digest = original(raw)
+    assert all(chunk.file_digest == expected_digest for chunk in chunks)

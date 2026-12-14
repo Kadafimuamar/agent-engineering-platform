@@ -22,12 +22,22 @@ their previous behavior. The Model owns provider/model, timeout, retry, rate
 limits, and optional pricing. Index builds stop on failure regardless of the
 Model retry count. Only explicit operator commands initiate builds.
 
+The default embedding HTTP transport derives its response-byte allowance from
+the dispatched input count and vector dimensions: 32 bytes per component, 1024
+bytes per input for row metadata, and a 64 KiB envelope allowance. This supports
+large configured batches while rejecting responses beyond a finite bound. The
+Responses/Agent transport retains its default 2 MiB ceiling.
+
 Permission must match the canonical Workspace repository (`github:owner/name`),
 exact Model version, and provider. It must allow every eligible content class:
 `.py`/`.pyi` are `source`; `.md`/`.rst`/`.txt` are `documentation`; other supported
 formats are `configuration`. Missing or mismatched permission denies disclosure.
 Indexing is scoped to KnowledgeBase source paths. Source `limit` values remain
 retrieval limits; semantic budgets govern build size.
+Source prefixes use the same relative-path normalization as lexical knowledge
+queries: `./src/`, redundant separators, and Windows separators resolve to `src`.
+Explicit `.`/`./` scopes select the repository root. Absolute, drive-qualified,
+parent-traversal, and blank source paths are rejected before provider dispatch.
 
 `policyRefs` enumerate applicable versioned `pre-execution-capability` Policies.
 Rules for capability `repository-content-egress` evaluate JSON Schema `conditions`
@@ -134,6 +144,11 @@ KnowledgeBase, or Policy changes alter index configuration identity; Python pars
 version is included. Chunk IDs bind path, range, file/content digests, and byte
 count. Moving source or changing its file changes membership identity while
 identical chunk bytes retain their reusable embedding identity.
+Whole-file SHA-256 is computed once per eligible file and reused by its chunks;
+hashing work grows with input size rather than input size times chunk count.
+Source compiler version `semantic-chunks/2` binds normalized scope selection to
+a new index configuration identity, so an earlier empty generation from an
+unnormalized prefix is not reused by a new build.
 
 ## Knowledge Query Contract
 

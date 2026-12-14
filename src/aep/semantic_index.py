@@ -164,10 +164,13 @@ class LocalSemanticIndex:
         if not Draft202012Validator(schema).is_valid(config):
             raise EmbeddingError("INVALID_CONFIGURATION")
         source_paths = [item["path"] for item in knowledge.data["spec"]["sources"]]
-        if any(not p or p.startswith(("/", "\\")) or "\\" in p or ":" in p or
-               ".." in p.split("/") for p in source_paths):
+        from aep.repository_knowledge import _normalize_path
+        try:
+            if any(not p.strip() for p in source_paths):
+                raise ValueError("empty source path")
+            config["sourcePaths"] = [_normalize_path(path, allow_root=True) for path in source_paths]
+        except (TypeError, ValueError):
             raise EmbeddingError("INVALID_CONFIGURATION")
-        config["sourcePaths"] = source_paths
         model = resources.get(ResourceRef.from_mapping(config["modelRef"]))
         if model is None or model.kind != "Model":
             raise EmbeddingError("INVALID_CONFIGURATION")

@@ -14,7 +14,7 @@ from aep.embedding_provider import EmbeddingError
 from aep.repository_knowledge import DEFAULT_IGNORED_DIRECTORIES
 
 
-CHUNKER_VERSION = f"semantic-chunks/1;python={sys.version_info[:3]}"
+CHUNKER_VERSION = f"semantic-chunks/2;python={sys.version_info[:3]}"
 SECRET_VERSION = "semantic-secrets/1"
 TEXT_SUFFIXES = {".py", ".pyi", ".md", ".txt", ".rst", ".toml", ".json", ".yaml", ".yml"}
 _SECRET_PATH = re.compile(r"(^|/)(?:\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa|id_ed25519)(/|$)|\.(?:pem|key|p12|pfx)$", re.I)
@@ -61,6 +61,7 @@ def _git(root: Path, *args: str) -> bytes:
 
 
 def _chunks(path: str, raw: bytes, text: str, max_bytes: int) -> list[Chunk]:
+    file_digest = content_digest(raw)
     # Match physical source lines without treating Unicode separators inside
     # Python string literals as additional source lines.
     lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n|$)", text)
@@ -100,12 +101,12 @@ def _chunks(path: str, raw: bytes, text: str, max_bytes: int) -> list[Chunk]:
                 raise EmbeddingError("OVERSIZED_LINE")
             if size + length > max_bytes:
                 part = "".join(lines[begin:index])
-                result.append(Chunk(path, begin + 1, index, content_digest(part.encode()), content_digest(raw), part))
+                result.append(Chunk(path, begin + 1, index, content_digest(part.encode()), file_digest, part))
                 begin, size = index, 0
             size += length
         if begin < end:
             part = "".join(lines[begin:end])
-            result.append(Chunk(path, begin + 1, end, content_digest(part.encode()), content_digest(raw), part))
+            result.append(Chunk(path, begin + 1, end, content_digest(part.encode()), file_digest, part))
     return result
 
 
@@ -125,8 +126,8 @@ def collect_sources(root: Path, snapshot, config: dict) -> tuple[list[Chunk], li
         parts = PurePosixPath(path).parts
         if (path not in inventory or any(p.casefold() in DEFAULT_IGNORED_DIRECTORIES |
                 {"third_party", "third-party", "vendored", "vendors"} for p in parts)
-                or not any(prefix in (".", "./") or path == prefix.rstrip("/") or
-                    path.startswith(prefix.rstrip("/") + "/") for prefix in config["sourcePaths"])):
+                or not any(prefix == "" or prefix == "." or path == prefix or
+                    path.startswith(prefix + "/") for prefix in config["sourcePaths"])):
             reason = "IGNORED"
         elif kind != b"blob" or mode not in (b"100644", b"100755"):
             reason = "UNSUPPORTED"
