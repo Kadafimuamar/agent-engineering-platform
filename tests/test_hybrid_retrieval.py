@@ -419,3 +419,69 @@ def test_large_outcome_ledger_stays_out_of_mandatory_context(optional):
     summary = next(e["content"]["hybridRetrieval"] for e in result["elements"] if "hybridRetrieval" in e["content"])
     assert summary["outcomeCounts"] == {"SELECTED": 1, "CANDIDATE_LIMIT": 1000}
     assert "outcomes" not in summary and result["tokenCount"] <= 8000
+
+
+def test_null_issue_body_has_same_projection_and_query_identity_as_empty_body(setup):
+    retriever, args, _ = retrieval_case(setup)
+    args["event"] = {"issue": {"title": "session", "body": None}}
+    result = retriever.retrieve(**args)
+    assert result["status"] == "SUCCEEDED"
+    assert args["event"]["issue"]["body"] is None
+    assert json.loads(retriever.provider.calls[0]["inputs"][0])["body"] == ""
+    args["event"] = {"issue": {"title": "session", "body": ""}}
+    assert retriever.retrieve(**args) == result
+    assert len(retriever.provider.calls) == 1
+
+
+@pytest.mark.parametrize("body", [False, 0, [], {}])
+def test_non_string_issue_bodies_still_fail_projection(body):
+    with pytest.raises(EmbeddingError, match="INVALID_QUERY"):
+        canonical_query({"spec": {"objective": "Analyze"}}, {"issue": {"body": body}}, policy())
+
+
+def test_installed_wheel_validates_hybrid_policy_without_checkout(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import sys
+    import zipfile
+    root = Path(__file__).parents[1]
+    project = tmp_path / "project"
+    project.mkdir()
+    shutil.copy2(root / "pyproject.toml", project / "pyproject.toml")
+    shutil.copytree(root / "src", project / "src", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    wheels = tmp_path / "wheels"
+    built = subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-index",
+        "--find-links", str(root / "deploy/validation/wheelhouse"), "--wheel-dir", str(wheels), "."],
+        cwd=project, capture_output=True, text=True)
+    assert built.returncode == 0, built.stdout + built.stderr
+    installed = tmp_path / "site-packages"
+    with zipfile.ZipFile(next(wheels.glob("*.whl"))) as wheel:
+        shared = "aep/schemas/resources/v1/resource-definitions.schema.json"
+        assert wheel.read(shared) == (root / "schemas/resources/v1/resource-definitions.schema.json").read_bytes()
+        wheel.extractall(installed)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "policy.json").write_text(json.dumps(policy()), encoding="utf-8")
+    script = '''
+import json
+from pathlib import Path
+from aep.hybrid_retrieval import HybridRetriever
+from aep.semantic_index import LocalSemanticIndex, _schema_path
+assert _schema_path("resources/v1/resource-definitions.schema.json").is_relative_to(Path(__import__("aep").__file__).parent)
+class Retriever(HybridRetriever):
+    def _retrieve(self, *args):
+        return {"mode": "LEXICAL_ONLY", "degradedReason": "GENERATION_UNAVAILABLE", "candidates": [], "outcomes": []}
+p = json.loads(Path("policy.json").read_text())
+p["disclosure"]["modelRef"]["version"] = "v1.0.0-rc.1+build.1"
+retriever = Retriever(index=LocalSemanticIndex(Path("index.sqlite")), resources=None, knowledge_ref=None,
+    provider=None, coordinator=None, budget_factory=None)
+result = retriever.retrieve(knowledge=None, task={"metadata": {"name": "analyze", "version": "1.0.0"},
+    "spec": {"objective": "Analyze", "hybridRetrieval": p}}, event={"issue": {"title": "title only", "body": None}},
+    workflow={"id": "workflow", "repositoryRevision": "rev", "knowledgeGraphVersion": "snapshot"},
+    execution={"id": "task"}, terms=())
+assert result["status"] == "SUCCEEDED" and not result["providerDispatched"]
+'''
+    completed = subprocess.run([sys.executable, "-c", script], cwd=runtime,
+        env={**os.environ, "PYTHONPATH": str(installed)}, capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stdout + completed.stderr

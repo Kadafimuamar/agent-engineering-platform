@@ -17,6 +17,10 @@ through ContextPackage and cannot access either provider directly.
 The query projection `issue-task/1` contains issue title, issue body and Task
 objective. It normalizes NFC and line endings, serializes sorted canonical JSON,
 and rejects inputs exceeding either query ceiling before provider dispatch.
+A null issue body is treated as empty text without changing the event payload;
+it shares query identity with an empty body. Other non-string bodies remain
+invalid. Wheels include the shared Resource schema definitions needed to validate
+disclosure Model references without a repository schema checkout.
 One UTF-8 byte reserves one input token conservatively. The Task disclosure
 grant names the exact repository, versioned Model and provider. A mismatch
 fails before disclosure. The Model, parameters, dimensions, metric and

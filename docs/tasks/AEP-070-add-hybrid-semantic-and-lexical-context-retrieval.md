@@ -194,3 +194,28 @@ Review validation on Windows with the repository CPython 3.12 environment:
   244 passed.
 * Both changed schema-copy pairs match. All five changed-document local links,
   all 94 task statuses/counts and `git diff --check` passed.
+
+### Null Issue Bodies And Installed-Package Validation
+
+Title-only issues with null bodies now use an empty body in the canonical query
+projection, preserving the original event and reusing the same query identity as
+an empty string. Non-string, non-null bodies still fail with `INVALID_QUERY`.
+The wheel package now includes an exact copy of the shared Resource definitions
+schema and declares that data dependency in `pyproject.toml`.
+
+Regressions exercise real retrieval and retry identity for null/empty bodies,
+four invalid body types, and an offline wheel build from the existing wheelhouse.
+The wheel test checks the packaged schema bytes and runs hybrid policy validation
+and query evidence creation outside the checkout with an extracted wheel. It
+also validates a prefixed/prerelease/build Model version through the packaged
+shared definition. Both reported failures were reproduced before the fixes.
+
+README and existing curated KnowledgeBase paths remain accurate. No production
+Resource, derived snapshot, task status or validation-image inputs changed.
+
+Validation: `.\.venv\Scripts\python.exe -m pytest tests/test_hybrid_retrieval.py tests/test_semantic_index.py tests/test_local_composition.py tests/test_resource_loader.py -q --tb=short`
+passed 128 tests on Windows with CPython 3.12, including the offline wheel build
+and isolated installed-package subprocess. The two changed-document links, all
+94 task statuses/counts, exact shared-schema copy and `git diff --check` passed.
+The full suite was not rerun for this focused follow-up; its previous run at
+`8fede3f` passed 2,136 tests with 4 skips.

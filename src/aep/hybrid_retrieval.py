@@ -21,6 +21,8 @@ def canonical_query(task, event, policy):
     issue = (event or {}).get("issue", {})
     projection = {"version": "issue-task/1", "title": issue.get("title", ""),
                   "body": issue.get("body", ""), "objective": task["spec"]["objective"]}
+    if projection["body"] is None:
+        projection["body"] = ""
     if any(not isinstance(projection[k], str) for k in ("title", "body", "objective")):
         raise EmbeddingError("INVALID_QUERY")
     projection = {k: unicodedata.normalize("NFC", v.replace("\r\n", "\n").replace("\r", "\n"))
