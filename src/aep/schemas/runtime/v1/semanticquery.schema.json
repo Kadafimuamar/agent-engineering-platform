@@ -22,6 +22,7 @@
     "status": {"enum": ["RUNNING", "SUCCEEDED", "FAILED"]},
     "outcome": {"type": "string"},
     "providerDispatched": {"type": "boolean"},
+    "reusedQueryId": {"type": "string", "pattern": "^semantic-query-[0-9a-f]{24}$"},
     "modelRef": {"type": "object"},
     "indexBinding": {"type": "object"},
     "modelConfiguration": {"type": "object"},

@@ -38,6 +38,8 @@ Chunk expansion takes at most `maxPerPath` chunks per lexical file, ordered by
 range and content digest, and fills the lexical chunk window in rounds across
 files. Every matching file gets its first chunk before another gets a second.
 This preserves later lexical files when early matches contain many chunks.
+Lexical path-prefix and suffix filters apply before the file result limit, so
+out-of-scope files do not consume the bounded retrieval window.
 
 `SemanticQuery` records are persisted in the index SQLite store, independently
 of index builds. Query identity includes requesting execution, Task version,
@@ -48,6 +50,10 @@ the shared admission coordinator bounds provider traffic. Provider failures
 retain conservative charged consumption. Interrupted dispatch and terminal
 failures fail closed on retry; there is no automatic redispatch of an uncertain
 request. Successful query retries return the persisted mode and candidates.
+An explicit replay uses successful matching query evidence from its source
+execution without dispatching the embedding provider. Conflicting matching
+results, missing evidence, or an unavailable/invalid stored hybrid query vector
+fail closed. The replay record identifies its source with `reusedQueryId`.
 
 Only explicitly listed generation-unavailable or index-mismatch conditions
 permit lexical-only fallback. Its mode and reason are durable. A fallback
@@ -58,12 +64,16 @@ query text, vectors and source bodies are absent from the evidence.
 
 An admitted query waits for its reserved eligibility time and revalidates against
 the original deadline before dispatch. Embeddings explicitly reserve zero output
-tokens, leaving output capacity available for concurrent cognitive work. Invalid
+tokens. The existing Task budget reservation is also revalidated immediately
+before dispatch; budget rejection releases unused allowance atomically. This
+leaves output capacity available for concurrent cognitive work. Invalid
 reported input usage reconciles the dispatched attempt using its conservative
 reservation and retains the original `INVALID_RESPONSE` failure.
 
 ContextPackage content contains the stable retrieval projection: policy, Task
 reference, source/query/vector identities, mode, ranks and selection outcomes.
+Its mandatory retrieval summary stores bounded outcome counts; detailed
+per-candidate outcomes remain in the durable query record.
 Query runtime IDs, timestamps, budget usage and execution ownership remain in
 the durable SemanticQuery record. Rebuild identity therefore compares retrieval
 inputs and results across executions without depending on call timing or cost.

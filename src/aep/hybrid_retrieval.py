@@ -137,7 +137,9 @@ class HybridRetriever:
                       "providerDispatched": False}
             self._save(record)
             try:
-                result = self._retrieve(record, knowledge, task, workflow, execution, terms, text)
+                result = (self._reuse_query(record, workflow["sourceExecutionId"])
+                          if workflow.get("sourceExecutionId") else
+                          self._retrieve(record, knowledge, task, workflow, execution, terms, text))
                 record.update(result, status="SUCCEEDED", outcome="SUCCEEDED")
             except Exception as error:
                 if isinstance(error, ExecutionBudgetExceeded):
@@ -150,6 +152,33 @@ class HybridRetriever:
                 raise EmbeddingError(record["outcome"]) from None
             self._save(record)
             return record
+
+    def _reuse_query(self, record, source_execution):
+        """Reuse only matching evidence from the explicit replay lineage."""
+        fields = ("taskRef", "revision", "snapshot", "policy", "queryDigest", "termsDigest", "derivationVersion")
+        with self.index._db() as db:
+            rows = db.execute("SELECT body FROM semantic_queries WHERE json_extract(body, '$.workflowExecutionId')=? ORDER BY id",
+                              (source_execution,)).fetchall()
+            matches = [q for row in rows if (q := json.loads(row[0]))["status"] == "SUCCEEDED"
+                       and all(q.get(k) == record.get(k) for k in fields)]
+            if not matches:
+                raise EmbeddingError("QUERY_REPLAY_UNAVAILABLE")
+            payload = ("mode", "degradedReason", "candidates", "outcomes", "queryVectorDigest", "indexBinding")
+            if len({digest({k: q.get(k) for k in payload}) for q in matches}) != 1:
+                raise EmbeddingError("QUERY_REPLAY_AMBIGUOUS")
+            source = matches[0]
+            if source["mode"] == "HYBRID":
+                row = db.execute("SELECT vector FROM embeddings WHERE id=?", (source["queryVectorDigest"],)).fetchone()
+                if row is None:
+                    raise EmbeddingError("QUERY_REPLAY_VECTOR_UNAVAILABLE")
+                vector = json.loads(row[0])
+                from aep.embedding_provider import EmbeddingResponse
+                binding = source["indexBinding"]
+                validate_vectors(EmbeddingResponse(((0, vector),)), 1, binding["dimensions"], "none")
+                if digest(vector) != source["queryVectorDigest"]:
+                    raise EmbeddingError("QUERY_REPLAY_VECTOR_UNAVAILABLE")
+        keys = (*payload, "modelRef", "modelConfiguration", "embeddingDigest")
+        return {**{k: deepcopy(source[k]) for k in keys if k in source}, "reusedQueryId": source["id"]}
 
     def _save(self, record):
         Draft202012Validator(json.loads(_schema_path("runtime/v1/semanticquery.schema.json").read_text())).validate(record)
@@ -211,6 +240,7 @@ class HybridRetriever:
             if not recheck.admitted or recheck.eligible_at > self.index.clock():
                 budget.release()
                 raise EmbeddingError("ADMISSION_BLOCKED")
+            budget.revalidate(timestamp=_now())
             record.update(modelRef=config["modelRef"], modelConfiguration=model["spec"],
                           embeddingDigest=embedding, reservedInputTokens=tokens, providerDispatched=True)
             self._save(record)
@@ -264,7 +294,8 @@ class HybridRetriever:
     def _lexical(self, knowledge, record, terms, generation):
         from aep.repository_knowledge import CandidateFileQuery
         p = record["policy"]
-        results = knowledge.search_candidate_files(CandidateFileQuery(terms=terms, limit=p["lexicalLimit"]))
+        results = knowledge.search_candidate_files(CandidateFileQuery(terms=terms, limit=p["lexicalLimit"],
+            path_prefixes=p["pathPrefixes"], suffixes=p["suffixes"]))
         groups = []
         with self.index._db() as db:
             rows = db.execute("SELECT body FROM membership WHERE generation=? ORDER BY chunk_id",

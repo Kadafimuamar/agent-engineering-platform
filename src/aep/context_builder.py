@@ -399,11 +399,19 @@ class ContextBuilder:
                     target.append((name, {"type": "repository", "content": {
                         "source": {k: candidate[k] for k in ("path", "startLine", "endLine")},
                         "hybridCandidate": candidate}, "provenance": _json_copy(base_provenance)}))
-                mandatory.append(("task", {"type": "repository", "content": {
-                    "hybridRetrieval": {k: report[k] for k in (
+                summary = {k: report[k] for k in (
                         "taskRef", "revision", "snapshot", "policy", "queryDigest", "termsDigest",
                         "derivationVersion", "indexBinding", "queryVectorDigest", "mode", "degradedReason",
-                        "outcomes", "status", "outcome") if k in report}},
+                        "status", "outcome") if k in report}
+                counts = {}
+                for outcome in report.get("outcomes", ()):
+                    reason = outcome.get("reason")
+                    if reason not in {"SELECTED", "CANDIDATE_LIMIT", "SOURCE_LIMIT", "BYTE_LIMIT", "TOKEN_LIMIT"}:
+                        reason = "OTHER"
+                    counts[reason] = counts.get(reason, 0) + 1
+                summary["outcomeCounts"] = counts
+                mandatory.append(("task", {"type": "repository", "content": {
+                    "hybridRetrieval": summary},
                     "provenance": _json_copy(base_provenance)}))
                 continue
             if name == "planning-evidence":

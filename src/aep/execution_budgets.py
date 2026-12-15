@@ -465,6 +465,41 @@ class TaskBudget:
             self._reservation = None
             raise ExecutionBudgetExceeded(decision)
 
+    def revalidate(self, *, timestamp: str) -> None:
+        """Check an existing ordinary reservation without reserving it again.
+
+        A delayed platform call must still fit elapsed limits and durable budget
+        blocks. Release its unused allowance atomically when dispatch is denied.
+        """
+        if self._reservation is None:
+            raise ExecutionBudgetContractError("no unspent reservation")
+        rejected = {}
+        def mutate(workflow, task):
+            state = self._load_state(workflow, task, timestamp)
+            for scope in state["scopeNames"]:
+                other_spend = deepcopy(state[scope])
+                for field, amount in self._reservation.items():
+                    key = "reserved" + field[0].upper() + field[1:]
+                    other_spend[key] = max(0, other_spend[key] - amount)
+                decision = _check_scope(scope, getattr(self.resolved, scope), other_spend,
+                    estimated_input_tokens=self._reservation["inputTokens"], configured_output_token_limit=0,
+                    timestamp=timestamp, pricing=self.resolved.model_pricing, required_allowance=self._reservation)
+                if decision is None:
+                    continue
+                for record in state["records"]:
+                    for field, amount in self._reservation.items():
+                        key = "reserved" + field[0].upper() + field[1:]
+                        record[key] = max(0, record[key] - amount)
+                self._apply_block_decision(state, decision)
+                rejected["decision"] = decision
+                return self._changes_for_state(workflow, state, decision=decision)
+            return {}, {}
+        self._store.mutate_execution_budget(self.workflow_execution_id, self.task_execution_id,
+                                            mutate=mutate, updated_at=timestamp)
+        if rejected:
+            self._reservation = None
+            raise ExecutionBudgetExceeded(rejected["decision"])
+
     def plan(
         self, *, ledger: tuple[Mapping[str, Any], Mapping[str, Any]],
         estimated_input_tokens: int, configured_output_token_limit: int | None,

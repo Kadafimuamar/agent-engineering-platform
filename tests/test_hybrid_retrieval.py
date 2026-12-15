@@ -29,6 +29,9 @@ class Budget:
     def release(self):
         self.calls.append(("release", {}))
 
+    def revalidate(self, **kwargs):
+        pass
+
 
 @pytest.mark.parametrize("failure", [None, "EGRESS_DENIED", "GENERATION_UNAVAILABLE", "PROVIDER_FAILURE"])
 def test_query_replay_and_inspection(setup, failure):

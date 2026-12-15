@@ -823,6 +823,8 @@ class CandidateFileQuery:
     path_prefix: str = ""
     include_tests: bool = True
     limit: int | None = 20
+    path_prefixes: Sequence[str] = field(default_factory=tuple)
+    suffixes: Sequence[str] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "terms", _normalize_terms(self.terms, "terms"))
@@ -831,6 +833,13 @@ class CandidateFileQuery:
         if not isinstance(self.include_tests, bool):
             raise ValueError("include_tests must be a boolean")
         _validate_limit(self.limit)
+        if isinstance(self.path_prefixes, str) or isinstance(self.suffixes, str):
+            raise ValueError("candidate scope filters must be sequences")
+        object.__setattr__(self, "path_prefixes", tuple(_normalize_path(p, allow_root=True) for p in self.path_prefixes))
+        suffixes = tuple(self.suffixes)
+        if any(not isinstance(s, str) or not s for s in suffixes):
+            raise ValueError("candidate suffixes must be non-empty strings")
+        object.__setattr__(self, "suffixes", suffixes)
 
 
 @dataclass(frozen=True)
@@ -1164,6 +1173,10 @@ class InMemoryRepositoryKnowledgeProvider(RepositoryKnowledgeProvider):
                 if record.kind is not KnowledgeKind.FILE:
                     continue
                 if not self._has_prefix(record.location.path, query.path_prefix):
+                    continue
+                if query.path_prefixes and not any(self._has_prefix(record.location.path, p) for p in query.path_prefixes):
+                    continue
+                if query.suffixes and not record.location.path.endswith(tuple(query.suffixes)):
                     continue
                 if not query.include_tests and bool(record.attributes.get("is_test")):
                     continue
