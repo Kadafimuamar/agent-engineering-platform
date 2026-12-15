@@ -156,3 +156,41 @@ The implementation must:
 * Documentation clearly distinguishes semantic similarity, candidate
   relevance, exact repository evidence, and edit authorization and explains
   when hybrid retrieval is used in the issue-to-PR context pipeline.
+
+## PR Review Follow-Up
+
+Semantic retrieval now receives the Task's path-prefix and suffix scope before
+the index applies count and candidate-byte limits. A shared path-boundary
+predicate serves lexical and semantic retrieval, so `src` and `src/` include
+descendants without admitting `src-other`. Scoped semantic evidence persists the
+normalized filters in its identity. Retrieval normalizes scope without changing
+the authored policy used for existing logical-query and replay identity.
+
+Disclosure Model versions use the shared Resource semantic-version definition
+in both source and packaged schemas; supported prefixes, prereleases and build
+metadata still must match the configured Model reference exactly. Pre-dispatch
+exceptions in coordinator admission, waiting, revalidation or marker persistence
+release unused execution reservations. Dispatched requests retain conservative
+usage accounting.
+
+Regressions also verify the prior fixes with real query records and execution
+ledgers: elapsed limits are rechecked after admission waiting; explicit replay
+reuses query/vector evidence without provider dispatch and fails closed if the
+vector is missing; lexical filters precede the file cap; and large rejection
+ledgers become bounded counts in required/optional context summaries.
+
+The hybrid suite passes 42 tests, including 20 new cases. The first 12 new cases
+reproduced 11 failures and one valid-prefix control before the fixes. Existing
+curated KnowledgeBase paths cover the updated source, schemas and documentation;
+no production Resources, derived snapshots or validation-image inputs changed.
+The task remains In Progress pending the remaining acceptance verification.
+
+Review validation on Windows with the repository CPython 3.12 environment:
+
+* `.\.venv\Scripts\python.exe -m pytest -q`: 2,136 passed, 4 skipped.
+* `.\.venv\Scripts\python.exe -m pytest tests/test_hybrid_retrieval.py -q --tb=short`:
+  42 passed.
+* `.\.venv\Scripts\python.exe -m pytest tests/test_hybrid_retrieval.py tests/test_semantic_index.py tests/test_execution_budgets.py tests/test_repository_knowledge.py tests/test_context_builder.py tests/test_resource_loader.py -q --tb=short`:
+  244 passed.
+* Both changed schema-copy pairs match. All five changed-document local links,
+  all 94 task statuses/counts and `git diff --check` passed.

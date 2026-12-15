@@ -647,6 +647,13 @@ def _normalize_terms(values: Sequence[str], field_name: str) -> tuple[str, ...]:
     return terms
 
 
+def _matches_path_filters(path: str, prefixes: Sequence[str], suffixes: Sequence[str]) -> bool:
+    """Match repository path boundaries, including normalized root prefixes."""
+    return (not prefixes or any(not (p := prefix.rstrip("/")) or p == "." or
+        path == p or path.startswith(p + "/") for prefix in prefixes)) and (
+        not suffixes or path.endswith(tuple(suffixes)))
+
+
 def _validate_limit(limit: int | None) -> None:
     if limit is not None and (
         not isinstance(limit, int) or isinstance(limit, bool) or limit < 1
@@ -1174,9 +1181,7 @@ class InMemoryRepositoryKnowledgeProvider(RepositoryKnowledgeProvider):
                     continue
                 if not self._has_prefix(record.location.path, query.path_prefix):
                     continue
-                if query.path_prefixes and not any(self._has_prefix(record.location.path, p) for p in query.path_prefixes):
-                    continue
-                if query.suffixes and not record.location.path.endswith(tuple(query.suffixes)):
+                if not _matches_path_filters(record.location.path, query.path_prefixes, query.suffixes):
                     continue
                 if not query.include_tests and bool(record.attributes.get("is_test")):
                     continue

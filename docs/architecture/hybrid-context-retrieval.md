@@ -40,6 +40,11 @@ files. Every matching file gets its first chunk before another gets a second.
 This preserves later lexical files when early matches contain many chunks.
 Lexical path-prefix and suffix filters apply before the file result limit, so
 out-of-scope files do not consume the bounded retrieval window.
+Semantic query scope is likewise applied inside the index before `top_k` and
+candidate byte selection. Both providers use the same path-boundary predicate:
+`src` and `src/` match `src` or its descendants, never `src-other`. Scope is
+normalized for retrieval while the authored policy remains in query identity,
+preserving retries and explicit replay matching for existing records.
 
 `SemanticQuery` records are persisted in the index SQLite store, independently
 of index builds. Query identity includes requesting execution, Task version,
@@ -65,10 +70,17 @@ query text, vectors and source bodies are absent from the evidence.
 An admitted query waits for its reserved eligibility time and revalidates against
 the original deadline before dispatch. Embeddings explicitly reserve zero output
 tokens. The existing Task budget reservation is also revalidated immediately
-before dispatch; budget rejection releases unused allowance atomically. This
-leaves output capacity available for concurrent cognitive work. Invalid
+before dispatch; budget rejection releases unused allowance atomically. Exceptions
+in coordinator admission, waiting, revalidation or saving the pre-dispatch marker
+also release unused execution allowance. Requests that reached provider dispatch
+retain conservative consumption accounting. Input-only reservations leave output
+capacity available for concurrent cognitive work. Invalid
 reported input usage reconciles the dispatched attempt using its conservative
 reservation and retains the original `INVALID_RESPONSE` failure.
+
+Disclosure Model references use the shared Resource semantic-version definition,
+including supported `v` prefixes, prereleases and build metadata. They still
+require exact equality with the index configuration's Model reference.
 
 ContextPackage content contains the stable retrieval projection: policy, Task
 reference, source/query/vector identities, mode, ranks and selection outcomes.

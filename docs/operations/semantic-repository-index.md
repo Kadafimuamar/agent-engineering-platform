@@ -183,6 +183,12 @@ metadata; no source excerpts are returned. Candidates include score, selection
 reason, source range/digests, chunk ID, generation, revision/snapshot, and index/
 embedding configuration digests. These do not establish planning facts or edits.
 
+`SemanticQuery` may include `path_prefixes` and `suffixes`. Their normalized
+repository scope filters candidates before count and byte selection, using path
+boundaries rather than raw string prefixes. Scoped `SemanticRetrieval` records
+persist `pathPrefixes` and `suffixes` as part of query identity and inspection;
+historical unscoped records retain their original identity and remain readable.
+
 `SemanticRetrieval` persists vector digest, bounds, generation/configuration,
 metric, normalization, and selection. Identical successful queries reuse their
 original evidence; failures remain inspectable separately. No vectors, source/

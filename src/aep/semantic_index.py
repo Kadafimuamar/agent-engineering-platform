@@ -89,6 +89,8 @@ class SemanticQuery:
     top_k: int
     score_threshold: float
     max_bytes: int
+    path_prefixes: tuple[str, ...] = ()
+    suffixes: tuple[str, ...] = ()
 
 
 class SemanticIndex(Protocol):
@@ -452,6 +454,11 @@ class LocalSemanticIndex:
                 query.repository, query.revision, query.snapshot, query.generation_id,
                 query.configuration_digest, query.embedding_digest)):
             raise EmbeddingError("INVALID_QUERY")
+        from aep.repository_knowledge import CandidateFileQuery, _matches_path_filters
+        try:
+            scope = CandidateFileQuery(path_prefixes=query.path_prefixes, suffixes=query.suffixes)
+        except (ValueError, TypeError):
+            raise EmbeddingError("INVALID_QUERY") from None
         if (type(query.top_k) is not int or not 1 <= query.top_k <= 1000 or
                 type(query.max_bytes) is not int or not 2 <= query.max_bytes <= 16 * 1024 * 1024 or
                 type(query.score_threshold) not in (int, float) or not math.isfinite(query.score_threshold)):
@@ -461,6 +468,8 @@ class LocalSemanticIndex:
             "generationId": query.generation_id, "configurationDigest": query.configuration_digest,
             "embeddingDigest": query.embedding_digest,
             "topK": query.top_k, "scoreThreshold": query.score_threshold, "maxBytes": query.max_bytes}
+        if scope.path_prefixes or scope.suffixes:
+            evidence.update(pathPrefixes=list(scope.path_prefixes), suffixes=list(scope.suffixes))
         try:
             evidence["queryVectorDigest"] = digest(query.vector)
         except (ValueError, TypeError):
@@ -495,7 +504,7 @@ class LocalSemanticIndex:
                         score /= math.hypot(*vector) * math.hypot(*stored)
                     if not math.isfinite(score):
                         raise EmbeddingError("INVALID_SCORE")
-                    if score >= query.score_threshold:
+                    if score >= query.score_threshold and _matches_path_filters(source["path"], scope.path_prefixes, scope.suffixes):
                         candidates.append({**source, "chunkId": chunk_id, "score": score,
                             "selectionReason": "SEMANTIC_SIMILARITY", "generationId": query.generation_id,
                             "revision": query.revision, "snapshot": query.snapshot,

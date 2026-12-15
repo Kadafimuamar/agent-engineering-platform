@@ -272,3 +272,150 @@ def test_chunk_expansion_preserves_later_lexical_files(setup, per_path):
                               ("src/session.py",), {"id": record["generationId"]})
     assert {h["path"] for h in hits} == {"docs/design.md", "src/session.py"}
     assert {h["path"] for h in fuse(hits, [], p)[0]} == {"docs/design.md", "src/session.py"}
+
+
+@pytest.mark.parametrize("scope", [{"pathPrefixes": ["src"]}, {"pathPrefixes": ["src/"]}, {"suffixes": [".py"]}])
+def test_semantic_scope_precedes_result_limit(setup, scope):
+    from aep.embedding_provider import EmbeddingResponse
+    class QueryProvider:
+        def embed(self, **kwargs):
+            return EmbeddingResponse(((0, (0., 1., 0.)),), 1)
+    retriever, args, _ = retrieval_case(setup, provider=QueryProvider())
+    args["task"]["spec"]["hybridRetrieval"].update(semanticLimit=1, **scope)
+    args["terms"] = ("not-found",)
+    result = retriever.retrieve(**args)
+    assert [h["path"] for h in result["candidates"]] == ["src/session.py"]
+    evidence = next(r for r in retriever.index.inspect() if r["kind"] == "SemanticRetrieval")
+    assert evidence.get("pathPrefixes", []) == [p.rstrip("/") for p in scope.get("pathPrefixes", [])]
+    assert evidence.get("suffixes", []) == scope.get("suffixes", [])
+
+
+@pytest.mark.parametrize("prefix", ["src", "src/"])
+def test_retrieval_scope_respects_path_boundaries(prefix):
+    p = policy()
+    p["pathPrefixes"] = [prefix]
+    assert HybridRetriever._allowed({"path": "src/session.py"}, p)
+    assert not HybridRetriever._allowed({"path": "src-other/session.py"}, p)
+
+
+@pytest.mark.parametrize("version", ["v1.0.0", "1.0.0-rc.1", "1.0.0+build.1", "v1.0.0-rc.1+build.1"])
+def test_disclosure_accepts_resource_model_versions(version):
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource as SchemaResource
+    from aep.semantic_index import _schema_path
+    p = policy()
+    p["disclosure"]["modelRef"]["version"] = version
+    for root in (Path(__file__).parents[1] / "schemas", _schema_path("resources/v1/hybrid-retrieval.schema.json").parents[2]):
+        schema = json.loads((root / "resources/v1/hybrid-retrieval.schema.json").read_text())
+        definitions = json.loads((root / "resources/v1/resource-definitions.schema.json").read_text())
+        registry = Registry().with_resource(definitions["$id"], SchemaResource.from_contents(definitions))
+        Draft202012Validator(schema, registry=registry).validate(p)
+
+
+@pytest.mark.parametrize("phase", ["admit", "sleep", "revalidate", "save"])
+def test_admission_exceptions_release_undispatched_execution_budget(setup, phase):
+    from aep.model_rate_limits import CoordinatorStateError
+    from test_execution_budgets import budget_runtime, prepare, WORKFLOW_ID
+    store, workflow, execution, resources = budget_runtime(task_budget={"maxInputTokens": 100000})
+    budget = prepare(store, resources, workflow, execution)
+    retriever, args, _ = retrieval_case(setup, budget=budget)
+    def broken(*args, **kwargs):
+        raise CoordinatorStateError("bad checkpoint")
+    if phase == "sleep":
+        retriever.index.clock = lambda: .0001
+        retriever.index.sleep = broken
+        retriever.coordinator.admit(now=0, deadline=10, estimated_input_tokens=1, output_token_allowance=0)
+    elif phase == "save":
+        save = retriever._save
+        def broken_save(record):
+            if record["providerDispatched"]:
+                broken()
+            save(record)
+        retriever._save = broken_save
+    else:
+        setattr(retriever.coordinator, phase, broken)
+    with pytest.raises(EmbeddingError, match="QUERY_FAILURE"):
+        retriever.retrieve(**args)
+    assert not retriever.provider.calls
+    ledger = store.get(WORKFLOW_ID)["budgetConsumption"]["workflow"]
+    assert ledger["reservedModelInvocations"] == ledger["reservedInputTokens"] == 0
+    assert ledger["modelInvocations"] == ledger["inputTokens"] == 0
+    evidence = next(r for r in retriever.index.inspect() if r["kind"] == "SemanticQuery")
+    assert evidence["status"] == "FAILED" and not evidence["providerDispatched"]
+
+
+def test_admission_wait_rechecks_real_elapsed_budget(setup, monkeypatch):
+    import aep.hybrid_retrieval as module
+    from test_execution_budgets import budget_runtime, prepare, WORKFLOW_ID, TIMESTAMP, LATER
+    store, workflow, execution, resources = budget_runtime(task_budget={"maxElapsedMs": 1})
+    budget = prepare(store, resources, workflow, execution)
+    retriever, args, _ = retrieval_case(setup, budget=budget)
+    current = [.0001]
+    retriever.index.clock = lambda: current[0]
+    retriever.index.sleep = lambda delay: current.__setitem__(0, current[0] + delay)
+    monkeypatch.setattr(module, "_now", lambda: TIMESTAMP if current[0] == .0001 else LATER)
+    retriever.coordinator.admit(now=0, deadline=10, estimated_input_tokens=1, output_token_allowance=0)
+    with pytest.raises(EmbeddingError, match="BUDGET_EXHAUSTED"):
+        retriever.retrieve(**args)
+    assert not retriever.provider.calls
+    ledger = store.get(WORKFLOW_ID)["budgetConsumption"]["workflow"]
+    assert ledger["reservedInputTokens"] == ledger["reservedModelInvocations"] == ledger["modelInvocations"] == 0
+    evidence = next(r for r in retriever.index.inspect() if r["kind"] == "SemanticQuery")
+    assert evidence["budgetDecision"]["dimension"] == "maxElapsedMs"
+
+
+@pytest.mark.parametrize("missing_vector", [False, True])
+def test_explicit_execution_replay_reuses_real_query_without_provider(setup, missing_vector):
+    retriever, args, _ = retrieval_case(setup)
+    original = retriever.retrieve(**args)
+    if missing_vector:
+        with retriever.index._db() as db:
+            db.execute("DELETE FROM embeddings WHERE id=?", (original["queryVectorDigest"],))
+    retriever.provider.failure = EmbeddingError("PROVIDER_FAILURE")
+    args["workflow"] = {**args["workflow"], "id": "replay-workflow", "sourceExecutionId": "workflow"}
+    args["execution"] = {"id": "replay-task"}
+    if missing_vector:
+        with pytest.raises(EmbeddingError, match="QUERY_REPLAY_VECTOR_UNAVAILABLE"):
+            retriever.retrieve(**args)
+    else:
+        replay = retriever.retrieve(**args)
+        assert replay["reusedQueryId"] == original["id"] and not replay["providerDispatched"]
+        assert replay["candidates"] == original["candidates"] and replay["queryVectorDigest"] == original["queryVectorDigest"]
+    assert len(retriever.provider.calls) == 1
+
+
+@pytest.mark.parametrize("scope", [{"pathPrefixes": ["src/"]}, {"suffixes": [".py"]}])
+def test_lexical_fallback_scope_precedes_file_limit(setup, scope):
+    from test_context_builder import InspectionReader
+    retriever, args, _ = retrieval_case(setup)
+    p = args["task"]["spec"]["hybridRetrieval"]
+    p.update(generationId="missing", fallbackErrors=["GENERATION_UNAVAILABLE"], lexicalLimit=1, **scope)
+    root = setup[0]
+    retriever.source_reader = InspectionReader(lambda path, revision, limit: (root / path).read_text())
+    args["terms"] = ("design", "session")
+    result = retriever.retrieve(**args)
+    assert result["mode"] == "LEXICAL_ONLY"
+    assert [h["path"] for h in result["candidates"]] == ["src/session.py"]
+
+
+@pytest.mark.parametrize("optional", [False, True])
+def test_large_outcome_ledger_stays_out_of_mandatory_context(optional):
+    from aep.context_builder import ContextBuilder
+    from aep.generated_artifact_store import InMemoryGeneratedArtifactStore
+    from test_context_builder import task, task_execution, workflow_execution, event, knowledge_provider, CREATED_AT
+    t = task("analyze", ["task"] + ([] if optional else ["candidate-files"]))
+    t["spec"].update(hybridRetrieval=policy(), inputContextTokenBudget=8000)
+    if optional:
+        t["spec"]["optionalContext"] = ["candidate-files"]
+    class Retriever:
+        def retrieve(self, **kwargs):
+            return {"mode": "HYBRID", "candidates": [{"path": "src/session.py", "startLine": 1, "endLine": 2,
+                "contentDigest": "sha256:test", "selectionReason": "LEXICAL"}],
+                "outcomes": [{"path": "src/session.py", "reason": "SELECTED"}] + [
+                    {"path": "src/rejected-" + str(i) + ".py", "reason": "CANDIDATE_LIMIT"} for i in range(1000)]}
+    result = ContextBuilder(repository_knowledge=knowledge_provider(), artifact_store=InMemoryGeneratedArtifactStore(),
+        hybrid_retriever=Retriever()).build(task=t, task_execution=task_execution(t), workflow_execution=workflow_execution(),
+            event=event(), created_at=CREATED_AT)
+    summary = next(e["content"]["hybridRetrieval"] for e in result["elements"] if "hybridRetrieval" in e["content"])
+    assert summary["outcomeCounts"] == {"SELECTED": 1, "CANDIDATE_LIMIT": 1000}
+    assert "outcomes" not in summary and result["tokenCount"] <= 8000

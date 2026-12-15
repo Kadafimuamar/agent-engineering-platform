@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource as SchemaResource
 
 from aep.embedding_provider import EmbeddingError, validate_vectors
 from aep.execution_budgets import ExecutionBudgetExceeded
@@ -111,7 +112,10 @@ class HybridRetriever:
 
     def retrieve(self, *, knowledge, task, event, workflow, execution, terms):
         policy = deepcopy(task["spec"]["hybridRetrieval"])
-        Draft202012Validator(json.loads(_schema_path("resources/v1/hybrid-retrieval.schema.json").read_text())).validate(policy)
+        definitions = json.loads(_schema_path("resources/v1/resource-definitions.schema.json").read_text())
+        registry = Registry().with_resource(definitions["$id"], SchemaResource.from_contents(definitions))
+        Draft202012Validator(json.loads(_schema_path("resources/v1/hybrid-retrieval.schema.json").read_text()),
+                             registry=registry).validate(policy)
         if policy["exactSlots"] > policy["maxCandidates"]:
             raise EmbeddingError("INVALID_CONFIGURATION")
         text = canonical_query(task, event, policy)
@@ -190,7 +194,11 @@ class HybridRetriever:
                        (record["id"], _json(record)))
 
     def _retrieve(self, record, knowledge, task, workflow, execution, terms, text):
-        p = record["policy"]
+        from aep.repository_knowledge import CandidateFileQuery
+        p = deepcopy(record["policy"])
+        scope = CandidateFileQuery(path_prefixes=p["pathPrefixes"], suffixes=p["suffixes"])
+        p["pathPrefixes"] = sorted(set(scope.path_prefixes))
+        p["suffixes"] = sorted(set(scope.suffixes))
         config, model, _, embedding, configuration = self.index._resolve(self.resources, self.knowledge_ref)
         with self.index._db() as db:
             row = db.execute("SELECT body,valid FROM generations WHERE id=?", (p["generationId"],)).fetchone()
@@ -206,7 +214,7 @@ class HybridRetriever:
         self._save(record)
         if problem and problem not in p["fallbackErrors"]:
             raise EmbeddingError(problem)
-        lexical = self._lexical(knowledge, record, terms, generation if not problem else {})
+        lexical = self._lexical(knowledge, {**record, "policy": p}, terms, generation if not problem else {})
         semantic = []
         if not problem:
             permission = p["disclosure"]
@@ -226,25 +234,28 @@ class HybridRetriever:
                 self._save(record)
             budget.preflight(estimated_input_tokens=tokens, configured_output_token_limit=0,
                              configured_provider_attempts=1, timestamp=_now())
-            deadline = self.index.clock() + model["spec"]["timeoutMs"] / 1000
-            decision = self.coordinator.admit(now=self.index.clock(),
-                deadline=deadline,
-                estimated_input_tokens=tokens, output_token_allowance=0)
-            if not decision.admitted:
+            try:
+                deadline = self.index.clock() + model["spec"]["timeoutMs"] / 1000
+                decision = self.coordinator.admit(now=self.index.clock(),
+                    deadline=deadline,
+                    estimated_input_tokens=tokens, output_token_allowance=0)
+                if not decision.admitted:
+                    raise EmbeddingError("ADMISSION_BLOCKED")
+                while self.index.clock() < decision.eligible_at:
+                    self.index.sleep(min(1.0, decision.eligible_at - self.index.clock()))
+                recheck = self.coordinator.revalidate(now=self.index.clock(),
+                    deadline=deadline)
+                if not recheck.admitted or recheck.eligible_at > self.index.clock():
+                    raise EmbeddingError("ADMISSION_BLOCKED")
+                budget.revalidate(timestamp=_now())
+                started = self.index.clock()
+                record.update(modelRef=config["modelRef"], modelConfiguration=model["spec"],
+                              embeddingDigest=embedding, reservedInputTokens=tokens, providerDispatched=True)
+                self._save(record)
+            except Exception:
+                record["providerDispatched"] = False
                 budget.release()
-                raise EmbeddingError("ADMISSION_BLOCKED")
-            while self.index.clock() < decision.eligible_at:
-                self.index.sleep(min(1.0, decision.eligible_at - self.index.clock()))
-            recheck = self.coordinator.revalidate(now=self.index.clock(),
-                deadline=deadline)
-            if not recheck.admitted or recheck.eligible_at > self.index.clock():
-                budget.release()
-                raise EmbeddingError("ADMISSION_BLOCKED")
-            budget.revalidate(timestamp=_now())
-            record.update(modelRef=config["modelRef"], modelConfiguration=model["spec"],
-                          embeddingDigest=embedding, reservedInputTokens=tokens, providerDispatched=True)
-            self._save(record)
-            started = self.index.clock()
+                raise
             response = None
             try:
                 response = self.provider.embed(model=model, inputs=(text,), dimensions=config["dimensions"],
@@ -269,7 +280,7 @@ class HybridRetriever:
                 raise EmbeddingError("USAGE_EXCEEDED_RESERVATION")
             query = SemanticQuery(generation["repository"], record["revision"], record["snapshot"],
                 p["generationId"], configuration, embedding, vector, p["semanticLimit"],
-                p["semanticThreshold"], p["maxBytes"])
+                p["semanticThreshold"], p["maxBytes"], tuple(p["pathPrefixes"]), tuple(p["suffixes"]))
             response = knowledge.query_semantic(query)
             Draft202012Validator(json.loads(_schema_path("runtime/v1/semanticretrieval.schema.json").read_text())).validate(response)
             if any(response.get(k) != v for k, v in {**expected, "generationId": p["generationId"]}.items() if k != "dimensions"):
@@ -288,8 +299,8 @@ class HybridRetriever:
 
     @staticmethod
     def _allowed(hit, policy):
-        return (not policy["pathPrefixes"] or any(hit["path"].startswith(x) for x in policy["pathPrefixes"])) and (
-            not policy["suffixes"] or any(hit["path"].endswith(x) for x in policy["suffixes"]))
+        from aep.repository_knowledge import _matches_path_filters
+        return _matches_path_filters(hit["path"], policy["pathPrefixes"], policy["suffixes"])
 
     def _lexical(self, knowledge, record, terms, generation):
         from aep.repository_knowledge import CandidateFileQuery
