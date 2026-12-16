@@ -150,6 +150,8 @@ python -m pip install -e ".[dev,yaml]"
 python -m pytest
 ```
 
+After running the local tests, inspect the working tree with git status --short.
+
 `PyYAML` is installed with the base package so local `.ai/` resource files may use either YAML or JSON-compatible YAML.
 
 Installed development package versions are captured in [requirements-dev.lock](requirements-dev.lock). Refresh it after dependency changes with `.\.venv\Scripts\python.exe -m pip list --format=freeze` on Windows PowerShell or `.venv/bin/python -m pip list --format=freeze` on macOS or Linux.
