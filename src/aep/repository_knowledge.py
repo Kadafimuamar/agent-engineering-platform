@@ -647,6 +647,13 @@ def _normalize_terms(values: Sequence[str], field_name: str) -> tuple[str, ...]:
     return terms
 
 
+def _matches_path_filters(path: str, prefixes: Sequence[str], suffixes: Sequence[str]) -> bool:
+    """Match repository path boundaries, including normalized root prefixes."""
+    return (not prefixes or any(not (p := prefix.rstrip("/")) or p == "." or
+        path == p or path.startswith(p + "/") for prefix in prefixes)) and (
+        not suffixes or path.endswith(tuple(suffixes)))
+
+
 def _validate_limit(limit: int | None) -> None:
     if limit is not None and (
         not isinstance(limit, int) or isinstance(limit, bool) or limit < 1
@@ -823,6 +830,8 @@ class CandidateFileQuery:
     path_prefix: str = ""
     include_tests: bool = True
     limit: int | None = 20
+    path_prefixes: Sequence[str] = field(default_factory=tuple)
+    suffixes: Sequence[str] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "terms", _normalize_terms(self.terms, "terms"))
@@ -831,6 +840,13 @@ class CandidateFileQuery:
         if not isinstance(self.include_tests, bool):
             raise ValueError("include_tests must be a boolean")
         _validate_limit(self.limit)
+        if isinstance(self.path_prefixes, str) or isinstance(self.suffixes, str):
+            raise ValueError("candidate scope filters must be sequences")
+        object.__setattr__(self, "path_prefixes", tuple(_normalize_path(p, allow_root=True) for p in self.path_prefixes))
+        suffixes = tuple(self.suffixes)
+        if any(not isinstance(s, str) or not s for s in suffixes):
+            raise ValueError("candidate suffixes must be non-empty strings")
+        object.__setattr__(self, "suffixes", suffixes)
 
 
 @dataclass(frozen=True)
@@ -1164,6 +1180,8 @@ class InMemoryRepositoryKnowledgeProvider(RepositoryKnowledgeProvider):
                 if record.kind is not KnowledgeKind.FILE:
                     continue
                 if not self._has_prefix(record.location.path, query.path_prefix):
+                    continue
+                if not _matches_path_filters(record.location.path, query.path_prefixes, query.suffixes):
                     continue
                 if not query.include_tests and bool(record.attributes.get("is_test")):
                     continue

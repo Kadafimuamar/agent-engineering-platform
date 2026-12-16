@@ -81,7 +81,8 @@ indexing worker per provider quota scope. Embedded runtimes must inject the same
 coordinator used by other calls in that scope; builds reject rate settings that
 differ from the Model. Independently configured workers do not share distributed
 admission. Builds use KnowledgeBase-owned budgets independent of WorkflowExecution;
-query-side execution budgets remain AEP-070 work.
+query-side hybrid retrieval uses the requesting Workflow/Task execution ledgers
+through `HybridRetriever.for_execution`.
 
 Before each dispatch, reserve an invocation and conservative input tokens equal
 to UTF-8 input bytes. Retain that charge on success or failure; reported usage is
@@ -162,7 +163,7 @@ Every query supplies repository, revision, snapshot, completed generation ID,
 index configuration digest, embedding configuration digest, vector, `top_k`
 (1..1000), finite score threshold, and `max_bytes` (2 bytes..16 MiB). The embedding
 digest binds Model/provider parameters, dimensions, metric, and normalization;
-AEP-070 must carry it with its query vector. Unavailable, invalidated, or
+The hybrid retriever carries it with its query vector. Unavailable, invalidated, or
 incompatible generations fail closed. New generations leave old completed ones
 valid; `LocalSemanticIndex.invalidate(id)` explicitly invalidates one. Replay
 fails if it is invalidated rather than implicitly selecting a replacement.
@@ -182,6 +183,12 @@ metadata; no source excerpts are returned. Candidates include score, selection
 reason, source range/digests, chunk ID, generation, revision/snapshot, and index/
 embedding configuration digests. These do not establish planning facts or edits.
 
+`SemanticQuery` may include `path_prefixes` and `suffixes`. Their normalized
+repository scope filters candidates before count and byte selection, using path
+boundaries rather than raw string prefixes. Scoped `SemanticRetrieval` records
+persist `pathPrefixes` and `suffixes` as part of query identity and inspection;
+historical unscoped records retain their original identity and remain readable.
+
 `SemanticRetrieval` persists vector digest, bounds, generation/configuration,
 metric, normalization, and selection. Identical successful queries reuse their
 original evidence; failures remain inspectable separately. No vectors, source/
@@ -190,5 +197,9 @@ inspection. Stable outcomes include `EGRESS_DENIED`, `BUDGET_EXHAUSTED`,
 `ADMISSION_BLOCKED`, `TIMEOUT`, `THROTTLED`, `ACCESS_DENIED`, `PROVIDER_FAILURE`,
 `INVALID_RESPONSE`, `INTERRUPTED`, `INDEX_MISMATCH`, `INDEX_INCOMPLETE`,
 `GENERATION_UNAVAILABLE`.
+Task-governed query-text embeddings and hybrid Context Builder selection are
+described in [hybrid context retrieval](../architecture/hybrid-context-retrieval.md).
+Query evidence can be inspected through the same `semantic list`/`show` commands.
+
 The vocabulary-mismatch fixture uses controlled vectors to prove ranking and
 provenance, not live model quality.

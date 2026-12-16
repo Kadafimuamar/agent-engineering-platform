@@ -263,6 +263,7 @@ class TaskBudgetManager:
         model: Any,
         initialize: bool = True,
         require_pinned_pricing: bool = False,
+        track_unbounded: bool = False,
     ) -> "TaskBudget | None":
         workflow_resource = self._resource(workflow_execution.get("workflowRef"))
         task_spec = task.data.get("spec") if isinstance(task.data.get("spec"), Mapping) else {}
@@ -294,7 +295,7 @@ class TaskBudgetManager:
             model_token_limit=model_spec.get("tokenLimit"),
             model_pricing=pricing,
         )
-        if not resolved.has_limits():
+        if not resolved.has_limits() and not track_unbounded:
             return None
         timestamp = self._clock()
         if initialize:
@@ -463,6 +464,41 @@ class TaskBudget:
         if decision is not None:
             self._reservation = None
             raise ExecutionBudgetExceeded(decision)
+
+    def revalidate(self, *, timestamp: str) -> None:
+        """Check an existing ordinary reservation without reserving it again.
+
+        A delayed platform call must still fit elapsed limits and durable budget
+        blocks. Release its unused allowance atomically when dispatch is denied.
+        """
+        if self._reservation is None:
+            raise ExecutionBudgetContractError("no unspent reservation")
+        rejected = {}
+        def mutate(workflow, task):
+            state = self._load_state(workflow, task, timestamp)
+            for scope in state["scopeNames"]:
+                other_spend = deepcopy(state[scope])
+                for field, amount in self._reservation.items():
+                    key = "reserved" + field[0].upper() + field[1:]
+                    other_spend[key] = max(0, other_spend[key] - amount)
+                decision = _check_scope(scope, getattr(self.resolved, scope), other_spend,
+                    estimated_input_tokens=self._reservation["inputTokens"], configured_output_token_limit=0,
+                    timestamp=timestamp, pricing=self.resolved.model_pricing, required_allowance=self._reservation)
+                if decision is None:
+                    continue
+                for record in state["records"]:
+                    for field, amount in self._reservation.items():
+                        key = "reserved" + field[0].upper() + field[1:]
+                        record[key] = max(0, record[key] - amount)
+                self._apply_block_decision(state, decision)
+                rejected["decision"] = decision
+                return self._changes_for_state(workflow, state, decision=decision)
+            return {}, {}
+        self._store.mutate_execution_budget(self.workflow_execution_id, self.task_execution_id,
+                                            mutate=mutate, updated_at=timestamp)
+        if rejected:
+            self._reservation = None
+            raise ExecutionBudgetExceeded(rejected["decision"])
 
     def plan(
         self, *, ledger: tuple[Mapping[str, Any], Mapping[str, Any]],
@@ -983,11 +1019,11 @@ class TaskBudget:
         remaining_output = self._minimum_remaining(
             state, "maxOutputTokens", "outputTokens", "reservedOutputTokens"
         )
-        if remaining_output is not None:
+        if remaining_output is not None and configured_output_token_limit != 0:
             attempt_limit = min(attempt_limit, max(1, int(remaining_output)))
 
         per_attempt_output = configured_output_token_limit
-        if remaining_output is not None:
+        if remaining_output is not None and configured_output_token_limit != 0:
             output_cap = max(1, int(remaining_output) // attempt_limit)
             per_attempt_output = max(
                 1,
@@ -1030,7 +1066,7 @@ class TaskBudget:
                 minimum_cost = _estimate_cost(
                     self.resolved.model_pricing,
                     estimated_input_tokens,
-                    per_attempt_output or 1,
+                    per_attempt_output if per_attempt_output is not None else 1,
                 )
                 if minimum_cost <= 0:
                     break
@@ -1038,14 +1074,14 @@ class TaskBudget:
                 if max_by_cost >= attempt_limit:
                     break
                 attempt_limit = max(1, max_by_cost)
-                if remaining_output is not None:
+                if remaining_output is not None and configured_output_token_limit != 0:
                     output_cap = max(1, int(remaining_output) // attempt_limit)
                     per_attempt_output = max(
                         1,
                         min(configured_output_token_limit or output_cap, output_cap),
                     )
 
-        if state.get("boundOutputByCost") and remaining_cost is not None and self.resolved.model_pricing:
+        if state.get("boundOutputByCost") and remaining_cost is not None and self.resolved.model_pricing and configured_output_token_limit != 0:
             pricing = self.resolved.model_pricing
             output_price = _decimal(pricing["outputPerMillionTokens"]) / Decimal(1_000_000)
             if output_price > 0:
@@ -1061,7 +1097,7 @@ class TaskBudget:
         priced_output_tokens = (
             reserved_output
             if remaining_output is not None
-            else int(per_attempt_output or 1) * attempt_limit
+            else int(per_attempt_output if per_attempt_output is not None else 1) * attempt_limit
         )
         reserved_cost = (
             _estimate_cost(
@@ -1340,7 +1376,7 @@ def _check_scope(
     checks = (
         ("maxModelInvocations", "modelInvocations", "reservedModelInvocations", 1),
         ("maxInputTokens", "inputTokens", "reservedInputTokens", estimated_input_tokens),
-        ("maxOutputTokens", "outputTokens", "reservedOutputTokens", 1),
+        ("maxOutputTokens", "outputTokens", "reservedOutputTokens", 0 if configured_output_token_limit == 0 else 1),
     )
     if required_allowance is not None:
         checks = tuple((field, consumed, reserved, required_allowance[consumed])
@@ -1384,7 +1420,7 @@ def _check_scope(
                 message="monetary budget requires reliable Model pricing metadata",
             )
         minimum_cost = (required_allowance["costUsd"] if required_allowance is not None
-                        else _estimate_cost(pricing, estimated_input_tokens, 1))
+                        else _estimate_cost(pricing, estimated_input_tokens, 0 if configured_output_token_limit == 0 else 1))
         consumed_cost = _cost_total(
             record.get("costUsd", 0.0), record.get("reservedCostUsd", 0.0)
         )

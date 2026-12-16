@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "$id": "https://aep.dev/schemas/resources/v1/hybrid-retrieval.schema.json",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "generationId",
+    "maxCandidates",
+    "lexicalLimit",
+    "semanticLimit",
+    "maxPerPath",
+    "maxBytes",
+    "maxTokens",
+    "maxQueryBytes",
+    "maxQueryTokens",
+    "rankConstant",
+    "lexicalWeight",
+    "semanticWeight",
+    "exactSlots",
+    "semanticThreshold",
+    "pathPrefixes",
+    "suffixes",
+    "fallbackErrors",
+    "disclosure"
+  ],
+  "properties": {
+    "version": {
+      "const": "1"
+    },
+    "generationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "maxCandidates": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "lexicalLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "semanticLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "maxPerPath": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "maxBytes": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 16777216
+    },
+    "maxTokens": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 1000000
+    },
+    "maxQueryBytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65536
+    },
+    "maxQueryTokens": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65536
+    },
+    "rankConstant": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000
+    },
+    "lexicalWeight": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "semanticWeight": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "exactSlots": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "semanticThreshold": {
+      "type": "number"
+    },
+    "pathPrefixes": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "suffixes": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "fallbackErrors": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "GENERATION_UNAVAILABLE",
+          "INDEX_MISMATCH"
+        ]
+      }
+    },
+    "disclosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "provider",
+        "modelRef"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "modelRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name",
+            "version"
+          ],
+          "properties": {
+            "kind": {
+              "const": "Model"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "$ref": "./resource-definitions.schema.json#/$defs/semver"
+            }
+          }
+        }
+      }
+    }
+  }
+}

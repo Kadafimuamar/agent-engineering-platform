@@ -16,6 +16,16 @@ Unsupported stores fail closed. Admission never adds a Model consumption scope:
 WorkflowExecution, Task identity across attempts, Agent, and execution override
 limits keep their existing intersection and accounting rules.
 
+Platform-owned hybrid query embeddings share these Workflow/Task/Agent ledgers.
+`TaskBudgetManager.prepare(track_unbounded=True, initialize=False)` records
+embedding usage even without configured ceilings and avoids pinning embedding
+pricing as the later cognitive invocation's `executionBudget` configuration.
+The query record retains its resolved budget scopes and Model configuration;
+see [hybrid context retrieval](hybrid-context-retrieval.md).
+An explicit `configured_output_token_limit=0` admits input-only work, reserving
+and pricing zero output tokens even if an output ceiling is already fully used
+or reserved. `None` continues to request the cognitive output allowance.
+
 ## Allowances And Failure Reasons
 
 A candidate needs a positive safe output allowance and at least one provider

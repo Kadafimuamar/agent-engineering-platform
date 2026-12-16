@@ -7,7 +7,8 @@ this does not imply a complete dependency/call graph. Retrieval scores and
 graph neighbors neither prove outcomes nor grant edit authority. The repository
 graph can contain cycles; it is distinct from the Workflow Task DAG. Semantic
 indexing is implemented as opt-in AEP-069 functionality; hybrid Context Builder
-retrieval remains optional AEP-070 work.
+retrieval has an opt-in AEP-070 API with acceptance verification in progress;
+see [hybrid context retrieval](hybrid-context-retrieval.md).
 
 The [AEP-087 implementation contract](../tasks/AEP-087-add-bounded-repository-relationship-context.md)
 specifies the first relationship vocabulary, conservative Python binding

@@ -1,6 +1,12 @@
 # AEP-070: Add Hybrid Semantic And Lexical Context Retrieval
 
-**Status:** Not Started
+**Status:** In Progress
+
+Implementation is in progress. The opt-in API, Task policy schema, query
+evidence, fusion and Context Builder integration are implemented; see
+[hybrid context retrieval](../architecture/hybrid-context-retrieval.md).
+Production composition, expanded regression coverage and interrupted budget
+reservation recovery remain to be verified before completion.
 
 ## Context
 
@@ -150,3 +156,66 @@ The implementation must:
 * Documentation clearly distinguishes semantic similarity, candidate
   relevance, exact repository evidence, and edit authorization and explains
   when hybrid retrieval is used in the issue-to-PR context pipeline.
+
+## PR Review Follow-Up
+
+Semantic retrieval now receives the Task's path-prefix and suffix scope before
+the index applies count and candidate-byte limits. A shared path-boundary
+predicate serves lexical and semantic retrieval, so `src` and `src/` include
+descendants without admitting `src-other`. Scoped semantic evidence persists the
+normalized filters in its identity. Retrieval normalizes scope without changing
+the authored policy used for existing logical-query and replay identity.
+
+Disclosure Model versions use the shared Resource semantic-version definition
+in both source and packaged schemas; supported prefixes, prereleases and build
+metadata still must match the configured Model reference exactly. Pre-dispatch
+exceptions in coordinator admission, waiting, revalidation or marker persistence
+release unused execution reservations. Dispatched requests retain conservative
+usage accounting.
+
+Regressions also verify the prior fixes with real query records and execution
+ledgers: elapsed limits are rechecked after admission waiting; explicit replay
+reuses query/vector evidence without provider dispatch and fails closed if the
+vector is missing; lexical filters precede the file cap; and large rejection
+ledgers become bounded counts in required/optional context summaries.
+
+The hybrid suite passes 42 tests, including 20 new cases. The first 12 new cases
+reproduced 11 failures and one valid-prefix control before the fixes. Existing
+curated KnowledgeBase paths cover the updated source, schemas and documentation;
+no production Resources, derived snapshots or validation-image inputs changed.
+The task remains In Progress pending the remaining acceptance verification.
+
+Review validation on Windows with the repository CPython 3.12 environment:
+
+* `.\.venv\Scripts\python.exe -m pytest -q`: 2,136 passed, 4 skipped.
+* `.\.venv\Scripts\python.exe -m pytest tests/test_hybrid_retrieval.py -q --tb=short`:
+  42 passed.
+* `.\.venv\Scripts\python.exe -m pytest tests/test_hybrid_retrieval.py tests/test_semantic_index.py tests/test_execution_budgets.py tests/test_repository_knowledge.py tests/test_context_builder.py tests/test_resource_loader.py -q --tb=short`:
+  244 passed.
+* Both changed schema-copy pairs match. All five changed-document local links,
+  all 94 task statuses/counts and `git diff --check` passed.
+
+### Null Issue Bodies And Installed-Package Validation
+
+Title-only issues with null bodies now use an empty body in the canonical query
+projection, preserving the original event and reusing the same query identity as
+an empty string. Non-string, non-null bodies still fail with `INVALID_QUERY`.
+The wheel package now includes an exact copy of the shared Resource definitions
+schema and declares that data dependency in `pyproject.toml`.
+
+Regressions exercise real retrieval and retry identity for null/empty bodies,
+four invalid body types, and an offline wheel build from the existing wheelhouse.
+The wheel test checks the packaged schema bytes and runs hybrid policy validation
+and query evidence creation outside the checkout with an extracted wheel. It
+also validates a prefixed/prerelease/build Model version through the packaged
+shared definition. Both reported failures were reproduced before the fixes.
+
+README and existing curated KnowledgeBase paths remain accurate. No production
+Resource, derived snapshot, task status or validation-image inputs changed.
+
+Validation: `.\.venv\Scripts\python.exe -m pytest tests/test_hybrid_retrieval.py tests/test_semantic_index.py tests/test_local_composition.py tests/test_resource_loader.py -q --tb=short`
+passed 128 tests on Windows with CPython 3.12, including the offline wheel build
+and isolated installed-package subprocess. The two changed-document links, all
+94 task statuses/counts, exact shared-schema copy and `git diff --check` passed.
+The full suite was not rerun for this focused follow-up; its previous run at
+`8fede3f` passed 2,136 tests with 4 skips.

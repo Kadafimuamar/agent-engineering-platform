@@ -12,6 +12,8 @@
     "configurationDigest": {"type": "string"}, "embeddingDigest": {"type": "string"},
     "queryVectorDigest": {"type": "string"}, "topK": {"type": "integer", "minimum": 1, "maximum": 1000},
     "scoreThreshold": {"type": "number"}, "maxBytes": {"type": "integer", "minimum": 2, "maximum": 16777216},
+    "pathPrefixes": {"type": "array", "maxItems": 32, "items": {"type": "string"}},
+    "suffixes": {"type": "array", "maxItems": 32, "items": {"type": "string", "minLength": 1}},
     "status": {"enum": ["SUCCEEDED", "FAILED"]}, "outcome": {"type": "string"},
     "modelRef": {"type": "object"}, "metric": {"enum": ["cosine", "dot"]},
     "normalization": {"enum": ["l2", "none"]}, "truncated": {"type": "boolean"},
